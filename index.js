@@ -1,40 +1,80 @@
-const TelegramBot = require('node-telegram-bot-api');
+// ====== GAME STATE ======
+const player1 = {
+  name: "Player 1",
+  hp: 100
+};
 
-const TOKEN = '8423170251:AAExfTqHKDEoL2Elkk4Jfju6R-ftSRaSHDc';
-const bot = new TelegramBot(TOKEN, { polling: true });
+const player2 = {
+  name: "Player 2",
+  hp: 100
+};
 
-// Simple in-memory state
-const players = {};
+let currentTurn = 1;
 
-bot.on('message', (msg) => {
-  const chatId = msg.chat.id;
-  const text = msg.text?.toLowerCase() || '';
-  const userId = msg.from.id;
+// ====== DOM ELEMENTS ======
+const p1Hp = document.getElementById("p1-hp");
+const p2Hp = document.getElementById("p2-hp");
+const log = document.getElementById("log");
+const game = document.getElementById("game");
 
-  // Casual greeting
-  if (text === 'hi' || text === 'hello') {
-    return bot.sendMessage(chatId, 'Yo ⚔️ Magic Slice loading...');
+// ====== UPDATE UI ======
+function updateUI() {
+  p1Hp.innerText = player1.hp;
+  p2Hp.innerText = player2.hp;
+}
+
+// ====== DAMAGE POPUP ======
+function showDamage(targetId, damage) {
+  const target = document.getElementById(targetId);
+
+  const dmg = document.createElement("div");
+  dmg.className = "damage";
+  dmg.innerText = `-${damage}`;
+
+  target.appendChild(dmg);
+
+  setTimeout(() => dmg.remove(), 800);
+}
+
+// ====== SCREEN SHAKE ======
+function shakeScreen() {
+  game.classList.add("shake");
+  setTimeout(() => game.classList.remove("shake"), 300);
+}
+
+// ====== ATTACK LOGIC ======
+function attack() {
+  if (player1.hp <= 0 || player2.hp <= 0) return;
+
+  const damage = Math.floor(Math.random() * 15) + 5;
+
+  if (currentTurn === 1) {
+    player2.hp = Math.max(0, player2.hp - damage);
+    showDamage("player2", damage);
+    log.innerText = "Player 1 attacks!";
+    currentTurn = 2;
+  } else {
+    player1.hp = Math.max(0, player1.hp - damage);
+    showDamage("player1", damage);
+    log.innerText = "Player 2 attacks!";
+    currentTurn = 1;
   }
 
-  // Start game
-  if (text === '/start') {
-    players[userId] = { hp: 100 };
-    return bot.sendMessage(chatId, 'Game started 🪄 You have 100 HP.');
-  }
+  shakeScreen();
+  updateUI();
+  checkWinner();
+}
 
-  // Attack
-  if (text === '/attack') {
-    if (!players[userId]) {
-      return bot.sendMessage(chatId, 'Start the game first with /start');
-    }
-    return bot.sendMessage(chatId, 'You swing a magic slice ⚔️');
+// ====== WIN CHECK ======
+function checkWinner() {
+  if (player1.hp <= 0) {
+    log.innerText = "Player 2 Wins!";
   }
+  if (player2.hp <= 0) {
+    log.innerText = "Player 1 Wins!";
+  }
+}
 
-  // Help
-  if (text === '/help') {
-    return bot.sendMessage(
-      chatId,
-      `/start – start game\n/attack – attack\n/help – commands`
-    );
-  }
-});
+// ====== INIT ======
+updateUI();
+window.attack = attack;
