@@ -58,7 +58,7 @@ const CARD_DEFS = {
   },
   skip: {
     name: 'Skip', cost: 4, type: 'skip',
-    shop: true, desc: 'Skip the opponentâ€™s next turn.'
+    shop: true, desc: 'Skip the opponent’s next turn.'
   },
   slow_kill: {
     name: 'Slow Kill', cost: 3, type: 'dot',
@@ -84,7 +84,7 @@ const POTION = {
   name: 'Healing Potion',
   price: 50,
   heal: 40,
-  desc: 'Restore up to 40 HP. Usable once per match, including during the opponentâ€™s turn.'
+  desc: 'Restore up to 40 HP. Usable once per match, including during the opponent’s turn.'
 };
 
 const STARTER_CARDS = [
@@ -496,7 +496,7 @@ function beginTurn(first = false) {
 
   if (player.isAI) {
     $('turnCaption').textContent = 'COMPUTER THINKING';
-    $('timerText').textContent = 'â€”';
+    $('timerText').textContent = '—';
         setTimeout(() => {
       if (!state.matchOver && activePlayer() === player) {
         computerPlay();
@@ -541,14 +541,14 @@ function stopTimer() {
 function log(message) {
   state.log.unshift(message);
   state.log = state.log.slice(0, 5);
-  $('battleLog').textContent = state.log.join('  â€¢  ');
+  $('battleLog').textContent = state.log.join('  •  ');
 }
 
 function statusHTML(player) {
   const statuses = [];
 
   if (player.shield > 0) statuses.push(`SHIELD ${player.shield}`);
-  if (player.evade > 0) statuses.push(`EVADE Ã—${player.evade}`);
+  if (player.evade > 0) statuses.push(`EVADE ×${player.evade}`);
   if (player.buffTurns > 0) statuses.push(`BUFF ${player.buff} (${player.buffTurns})`);
   if (player.debuffTurns > 0) statuses.push(`DEBUFF ${player.debuff} (${player.debuffTurns})`);
   if (player.dot.length) statuses.push(`BURN ${player.dot.length}`);
@@ -590,7 +590,7 @@ function renderBattle() {
   $('turnCaption').textContent =
     current.isAI ? 'COMPUTER TURN' : `${current.name} TURN`;
 
-  $('timerText').textContent = current.isAI ? 'â€”' : state.seconds;
+  $('timerText').textContent = current.isAI ? '—' : state.seconds;
 
   $('handCount').textContent = current.hand.length;
 
@@ -899,7 +899,7 @@ function showCardEmoji(player, id) {
   const node = document.createElement('div');
 
   node.className = 'played-emoji';
-  node.textContent = CARD_EMOJI[id] || 'âœ¨';
+  node.textContent = CARD_EMOJI[id] || '✨';
   node.style.left = `${rect.left + rect.width / 2}px`;
   node.style.top = `${rect.top + 55}px`;
 
@@ -1160,7 +1160,7 @@ function finishMatch(winnerIndex) {
 
   recordMatch(won, winner.name, delta, state.mode);
 
-  $('resultSymbol').textContent = won ? 'âœ¦' : 'Ã—';
+  $('resultSymbol').textContent = won ? '✦' : '×';
   $('resultTitle').textContent = won ? 'VICTORY' : 'DEFEAT';
 
   $('resultMessage').textContent = won
@@ -1286,7 +1286,7 @@ function renderShop() {
 
   $('shopGrid').innerHTML += `
     <article class="shop-item potion-shop-item">
-      <div class="potion-art">âœš</div>
+      <div class="potion-art">🧪</div>
       <div class="shop-item-content">
         <h3>${POTION.name}</h3>
         <p>${POTION.desc}</p>
