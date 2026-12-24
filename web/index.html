@@ -1,31 +1,465 @@
-<!DOCTYPE html>
+
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#090d18">
   <title>Magic Slice</title>
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
+  <div class="app-shell">
 
-  <h1>Magic Slice</h1>
+    <header class="topbar">
+      <div class="brand-mark">✦</div>
 
-  <div id="game">
+      <div>
+        <div class="brand">MAGIC <span>SLICE</span></div>
+        <div class="subbrand">TACTICAL CARD DUELS</div>
+      </div>
 
-    <div id="player1">
-      Player 1 HP: <span id="p1-hp"></span>
-    </div>
+      <div class="top-spacer"></div>
 
-    <div id="player2">
-      Player 2 HP: <span id="p2-hp"></span>
-    </div>
+      <button id="musicToggle" class="music-toggle">MUSIC: ON</button>
+      <div class="wallet-chip">LOCAL TEST <b>●</b></div>
+    </header>
 
-    <button id="attackBtn">ATTACK</button>
+    <main>
 
-    <p id="log">Ready for game commands</p>
+      <!-- HOME -->
+      <section id="homeScreen" class="screen active">
+
+        <div class="hero">
+          <div class="eyebrow">ENTER THE ARENA</div>
+          <h1>Choose your<br><em>battle mode.</em></h1>
+          <p>Build your hand. Manage your power. Outplay your opponent.</p>
+        </div>
+
+        <div class="mode-grid">
+
+          <button class="mode-card pvp" data-mode="pvp">
+            <span class="mode-icon">⚔</span>
+            <strong>PLAYER VS PLAYER</strong>
+            <small>Two players · Shared screen</small>
+            <span class="mode-arrow">→</span>
+          </button>
+
+          <button class="mode-card pvc" data-mode="pvc">
+            <span class="mode-icon">◈</span>
+            <strong>PLAYER VS COMPUTER</strong>
+            <small>Practice against adaptive AI</small>
+            <span class="mode-arrow">→</span>
+          </button>
+
+          <button class="mode-card ghost" data-mode="ghost">
+            <span class="mode-icon">☠</span>
+            <strong>GHOST RUN</strong>
+            <small>Survive successive opponents</small>
+            <span class="mode-arrow">→</span>
+          </button>
+
+        </div>
+
+        <div class="home-actions">
+          <button id="profileButton" class="primary-button">MY PROFILE</button>
+        </div>
+
+        <div class="home-bottom">
+
+          <div class="stat-tile">
+            <span>YOUR LEVEL</span>
+            <b id="homeLevel">1</b>
+          </div>
+
+          <div class="stat-tile">
+            <span>GAME POINTS</span>
+            <b id="homePoints">100</b>
+          </div>
+
+          <div class="stat-tile">
+            <span>COLLECTION</span>
+            <b><span id="homeCollection">10</span> <small>cards</small></b>
+          </div>
+
+          <div class="stat-tile">
+            <span>WINS</span>
+            <b id="homeWins">0</b>
+          </div>
+
+          <div class="stat-tile">
+            <span>LOSSES</span>
+            <b id="homeLosses">0</b>
+          </div>
+
+        </div>
+
+        <div class="leaderboard-preview">
+          <div class="section-heading">
+            <span>LOCAL LEADERBOARDS</span>
+            <span class="muted">DEMO DATA</span>
+          </div>
+
+          <div class="leaderboard-tabs">
+            <button class="mini-tab selected" data-board="pvp">PVP</button>
+            <button class="mini-tab" data-board="pvc">COMPUTER PVP</button>
+          </div>
+
+          <div id="leaderboardRows" class="leaderboard-rows"></div>
+        </div>
+
+      </section>
+
+
+      <!-- BATTLE -->
+      <section id="battleScreen" class="screen">
+
+        <div class="battle-heading">
+          <button id="leaveBattle" class="back-button">← MENU</button>
+
+          <div>
+            <div class="eyebrow" id="modeLabel">PLAYER VS PLAYER</div>
+            <h2 id="matchTitle">THE DUEL</h2>
+          </div>
+
+          <div class="round-pill">
+            ROUND <b id="roundNumber">1</b>
+          </div>
+        </div>
+
+
+        <div class="arena">
+
+          <article class="fighter opponent" id="opponentPanel">
+
+            <div class="fighter-top">
+              <span class="fighter-label" id="opponentLabel">PLAYER 2</span>
+              <span class="fighter-level" id="opponentLevel">LVL 1</span>
+            </div>
+
+            <div class="fighter-art">
+              <img id="opponentArt" src="assets/player2.webp" alt="Opponent character">
+              <div class="art-fallback">◉</div>
+            </div>
+
+            <div class="fighter-name" id="opponentName">PLAYER 2</div>
+
+            <div class="hp-line">
+              <span>HP</span>
+              <b id="opponentHpText">200 / 200</b>
+            </div>
+
+            <div class="hp-track">
+              <div id="opponentHpBar" class="hp-fill enemy-fill"></div>
+            </div>
+
+            <div class="status-row" id="opponentStatuses"></div>
+
+          </article>
+
+
+          <div class="versus-column">
+            <div class="versus">VS</div>
+
+            <div class="turn-clock">
+              <div class="clock-ring">
+                <b id="timerText">10</b>
+              </div>
+              <span>SECONDS</span>
+            </div>
+
+            <div class="turn-caption" id="turnCaption">PLAYER 1 TURN</div>
+          </div>
+
+
+          <article class="fighter player" id="playerPanel">
+
+            <div class="fighter-top">
+              <span class="fighter-label">PLAYER 1</span>
+              <span class="fighter-level" id="playerLevel">LVL 1</span>
+            </div>
+
+            <div class="fighter-art">
+              <img id="playerArt" src="assets/player1.webp" alt="Player character">
+              <div class="art-fallback">◉</div>
+            </div>
+
+            <div class="fighter-name" id="playerName">PLAYER 1</div>
+
+            <div class="hp-line">
+              <span>HP</span>
+              <b id="playerHpText">200 / 200</b>
+            </div>
+
+            <div class="hp-track">
+              <div id="playerHpBar" class="hp-fill"></div>
+            </div>
+
+            <div class="status-row" id="playerStatuses"></div>
+
+          </article>
+
+        </div>
+
+
+        <div class="battle-info">
+
+          <div class="power-box">
+            <span>AVAILABLE POWER</span>
+            <strong>
+              <b id="powerText">5</b>
+              <small id="powerLimitText">/ 5</small>
+            </strong>
+            <div class="power-track">
+              <div id="powerBar" class="power-fill"></div>
+            </div>
+          </div>
+
+          <div class="points-box">
+            <span>ROUND REGEN</span>
+            <b>+5 POWER</b>
+          </div>
+
+          <div class="points-box">
+            <span>YOUR POINTS</span>
+            <b id="battlePoints">100</b>
+          </div>
+
+        </div>
+
+
+        <div class="action-header">
+
+          <div>
+            <span class="eyebrow">YOUR HAND</span>
+            <h3>Choose a card</h3>
+          </div>
+
+          <button id="openShopTop" class="shop-button shop-top">
+            ▣ CARD SHOP
+          </button>
+
+          <div class="hand-count">
+            <b id="handCount">3</b> RANDOM CARDS
+          </div>
+
+        </div>
+
+        <div id="hand" class="hand-grid"></div>
+
+
+        <div class="battle-controls">
+          <button id="endTurn" class="secondary-button">END TURN ↗</button>
+          <button id="openShop" class="shop-button">▣ CARD SHOP</button>
+        </div>
+
+
+        <div class="potion-control">
+          <div>
+            <strong>HEALING POTION</strong>
+            <small id="potionStatus">No potion available</small>
+          </div>
+
+          <button id="potionButton" class="potion-button" disabled>
+            USE HEALING POTION
+          </button>
+        </div>
+
+
+        <div id="battleLog" class="battle-log" aria-live="polite">
+          The duel is ready. Choose your first card.
+        </div>
+
+      </section>
+
+
+      <!-- SHOP -->
+      <section id="shopScreen" class="screen">
+
+        <div class="battle-heading">
+          <button id="closeShop" class="back-button">← BATTLE</button>
+
+          <div>
+            <div class="eyebrow">SPEND YOUR EARNED POINTS</div>
+            <h2>CARD SHOP</h2>
+          </div>
+
+          <div class="round-pill">
+            POINTS <b id="shopPoints">100</b>
+          </div>
+        </div>
+
+        <p class="shop-intro">
+          Buy a card for one match, or unlock it permanently for your collection.
+          Permanent shop cards join your random draw pool.
+        </p>
+
+        <div id="shopGrid" class="shop-grid"></div>
+
+      </section>
+
+
+      <!-- PROFILE -->
+      <section id="profileScreen" class="screen">
+
+        <div class="battle-heading">
+          <button id="closeProfile" class="back-button">← MENU</button>
+
+          <div>
+            <div class="eyebrow">YOUR PLAYER ACCOUNT</div>
+            <h2>PLAYER PROFILE</h2>
+          </div>
+        </div>
+
+
+        <div class="profile-hero">
+          <div class="profile-avatar">◉</div>
+
+          <div>
+            <div class="eyebrow">PLAYER</div>
+            <h2 id="profileName">PLAYER 1</h2>
+            <p>LEVEL <b id="profileLevel">1</b></p>
+          </div>
+
+          <div class="profile-points">
+            <small>GAME POINTS</small>
+            <strong id="profilePoints">100</strong>
+          </div>
+        </div>
+
+
+        <div class="profile-xp">
+          <div class="section-heading">
+            <span>EXPERIENCE</span>
+            <b id="profileXP">0 / 100 XP</b>
+          </div>
+
+          <div class="xp-track">
+            <div id="profileXPBar" class="xp-fill"></div>
+          </div>
+        </div>
+
+
+        <div class="profile-stats">
+
+          <div class="profile-stat">
+            <span>WINS</span>
+            <b id="profileWins">0</b>
+          </div>
+
+          <div class="profile-stat">
+            <span>LOSSES</span>
+            <b id="profileLosses">0</b>
+          </div>
+
+          <div class="profile-stat">
+            <span>MATCHES</span>
+            <b id="profileMatches">0</b>
+          </div>
+
+          <div class="profile-stat">
+            <span>WIN RATE</span>
+            <b id="profileWinRate">0%</b>
+          </div>
+
+          <div class="profile-stat">
+            <span>PVP RATING</span>
+            <b id="profileRating">1000</b>
+          </div>
+
+          <div class="profile-stat">
+            <span>COMPUTER RATING</span>
+            <b id="profileComputerRating">100</b>
+          </div>
+
+          <div class="profile-stat">
+            <span>POTIONS</span>
+            <b id="profilePotions">0</b>
+          </div>
+
+        </div>
+
+
+        <div class="profile-section">
+          <div class="section-heading">
+            <span>MY CARD COLLECTION</span>
+            <b id="collectionCount">10</b>
+          </div>
+
+          <div id="collectionGrid" class="collection-grid"></div>
+        </div>
+
+
+        <div class="profile-section">
+          <div class="section-heading">
+            <span>RECENT MATCH HISTORY</span>
+          </div>
+
+          <div id="historyList" class="history-list"></div>
+        </div>
+
+      </section>
+
+
+      <!-- MATCH RESULT -->
+      <section id="resultScreen" class="screen result-screen">
+
+        <div class="result-symbol" id="resultSymbol">✦</div>
+
+        <div class="eyebrow">MATCH COMPLETE</div>
+
+        <h1 id="resultTitle">VICTORY</h1>
+
+        <p id="resultMessage">You won the duel.</p>
+
+        <div class="result-reward">
+          <span>POINTS CHANGE</span>
+          <b id="pointsChange">+20</b>
+          <small id="resultBalance">100 points available</small>
+        </div>
+
+        <div class="result-actions">
+          <button id="rematch" class="primary-button">PLAY AGAIN</button>
+          <button id="returnHome" class="secondary-button">MAIN MENU</button>
+        </div>
+
+      </section>
+
+
+      <!-- GHOST RESULT -->
+      <section id="ghostResultScreen" class="screen result-screen">
+
+        <div class="result-symbol">☠</div>
+
+        <div class="eyebrow">GHOST RUN ENDED</div>
+
+        <h1 id="ghostResultTitle">RUN OVER</h1>
+
+        <p id="ghostResultMessage">You survived 0 opponents.</p>
+
+        <div class="result-actions">
+          <button id="ghostAgain" class="primary-button">TRY AGAIN</button>
+          <button id="ghostHome" class="secondary-button">MAIN MENU</button>
+        </div>
+
+      </section>
+
+    </main>
+
+
+    <footer>
+      MAGIC SLICE
+      <span>LOCAL PROTOTYPE · NOT CONNECTED TO TELEGRAM</span>
+    </footer>
 
   </div>
 
+
+  <div id="toast" class="toast"></div>
+  <div id="effectLayer" class="effect-layer"></div>
+
   <script src="script.js"></script>
+
 </body>
 </html>
