@@ -1,9 +1,14 @@
 {
-  "name": "magic-slice",
+  "name": "dotman-gunslinger",
   "version": "1.0.0",
   "private": true,
-  "description": "Magic Slice local card duel prototype",
+  "description": "Dotman Gunslinger - tactical PvP card battle game",
   "main": "server.js",
-  "scripts": {"start": "node server.js", "dev": "node server.js"},
-  "engines": {"node": ">=18"}
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
 }

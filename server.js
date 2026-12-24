@@ -1,4 +1,4 @@
-const http = require('http');
+﻿const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, 'web');
@@ -15,4 +15,5 @@ const server = http.createServer((req,res)=>{
   });
 });
 const port = Number(process.env.PORT || 3000);
-server.listen(port,'0.0.0.0',()=>console.log(`Magic Slice local server: http://localhost:${port}`));
+server.listen(port,'0.0.0.0',()=>console.log(`Dotman Gunslinger server: http://localhost:${port}`));
+

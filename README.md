@@ -1,7 +1,7 @@
+﻿
+# Dotman Gunslinger
 
-# Magic Slice
-
-Magic Slice is a local browser-based tactical card duel prototype.
+Dotman Gunslinger is a tactical PvP card battle game.
 
 It currently supports:
 - Player vs Player on one shared screen
@@ -56,37 +56,37 @@ Keep the PowerShell window open while playing.
 
 ```text
 magic_slice_rebuilt/
-│
-├── package.json
-├── server.js
-├── README.md
-│
-└── web/
-    ├── index.html
-    ├── script.js
-    ├── style.css
-    │
-    ├── assets/
-    │   ├── player1.webp
-    │   ├── player2.webp
-    │   └── bullet.webp
-    │
-    └── cards/
-        ├── addon.png
-        ├── buff.png
-        ├── debuff.png
-        ├── double_shot.png
-        ├── evade.png
-        ├── grenade.png
-        ├── heal.png
-        ├── health_plus.png
-        ├── heavy_shield.png
-        ├── heavy_shot.png
-        ├── shield.png
-        ├── shot.png
-        ├── skip.png
-        ├── slow_kill.png
-        └── triple_shot.png
+â”‚
+â”œâ”€â”€ package.json
+â”œâ”€â”€ server.js
+â”œâ”€â”€ README.md
+â”‚
+â””â”€â”€ web/
+    â”œâ”€â”€ index.html
+    â”œâ”€â”€ script.js
+    â”œâ”€â”€ style.css
+    â”‚
+    â”œâ”€â”€ assets/
+    â”‚   â”œâ”€â”€ player1.webp
+    â”‚   â”œâ”€â”€ player2.webp
+    â”‚   â””â”€â”€ bullet.webp
+    â”‚
+    â””â”€â”€ cards/
+        â”œâ”€â”€ addon.png
+        â”œâ”€â”€ buff.png
+        â”œâ”€â”€ debuff.png
+        â”œâ”€â”€ double_shot.png
+        â”œâ”€â”€ evade.png
+        â”œâ”€â”€ grenade.png
+        â”œâ”€â”€ heal.png
+        â”œâ”€â”€ health_plus.png
+        â”œâ”€â”€ heavy_shield.png
+        â”œâ”€â”€ heavy_shot.png
+        â”œâ”€â”€ shield.png
+        â”œâ”€â”€ shot.png
+        â”œâ”€â”€ skip.png
+        â”œâ”€â”€ slow_kill.png
+        â””â”€â”€ triple_shot.png
 ```
 
 ## Game rules
@@ -242,3 +242,4 @@ The following are not implemented:
 Browser localStorage can be modified by the player. It must not be trusted for real money, competitive rewards or verified ownership.
 
 A future online version should move profile data, purchases, combat validation and match results to a trusted backend.
+
