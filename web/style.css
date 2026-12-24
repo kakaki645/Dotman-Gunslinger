@@ -1145,7 +1145,9 @@ main {
 .played-emoji {
   position: fixed;
   z-index: 45;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
   font-size: 30px;
+  font-style: normal;
   filter: drop-shadow(0 3px 7px #000);
   pointer-events: none;
   animation: cardEmojiRise 1s ease-out forwards;

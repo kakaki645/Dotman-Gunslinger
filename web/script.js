@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 /* =========================================================
    DOTMAN GUNSLINGER
@@ -876,21 +876,21 @@ function floatText(panelId, text, heal) {
 }
 
 const CARD_EMOJI = {
-  shot: 'ðŸ”«',
-  heavy_shield: 'ðŸ›¡ï¸',
-  heal: 'â¤ï¸',
-  buff: 'âš”ï¸',
-  debuff: 'â¬‡ï¸',
-  double_shot: 'ðŸ”«',
-  triple_shot: 'ðŸ’¥',
-  shield: 'ðŸ›¡ï¸',
-  evade: 'ðŸ’¨',
-  addon: 'âš¡',
-  heavy_shot: 'ðŸ’£',
-  grenade: 'ðŸ’¥',
-  skip: 'â­ï¸',
-  slow_kill: 'â˜ ï¸',
-  health_plus: 'â¤ï¸â€ðŸ©¹'
+  shot: '🔫',
+  heavy_shield: '🛡️',
+  heal: '❤️',
+  buff: '⚔️',
+  debuff: '⬇️',
+  double_shot: '🔫',
+  triple_shot: '💥',
+  shield: '🛡️',
+  evade: '💨',
+  addon: '⚡',
+  heavy_shot: '💣',
+  grenade: '💥',
+  skip: '⏭️',
+  slow_kill: '☠️',
+  health_plus: '❤️‍🩹'
 };
 
 function showCardEmoji(player, id) {
