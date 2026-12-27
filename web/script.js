@@ -2400,9 +2400,55 @@ async function buyPotion() {
     return;
   }
 
-/* =========================================================
-   NAVIGATION
-   ========================================================= */
+  try {
+    const response = await fetch('/api/shop/purchase', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        itemId: 'healing_potion',
+        kind: 'potion'
+      })
+    });
+
+    const result = await response.json();
+
+    if (!result.success) {
+      toast(result.message || 'Potion purchase failed.');
+      return;
+    }
+
+    profile.points = result.remaining_points;
+    profile.potions++;
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+
+    updateHome();
+    updateProfileScreen();
+
+    $('shopPoints').textContent = profile.points;
+
+    renderShop();
+    renderBattle();
+
+    toast('Healing potion purchased.');
+
+  } catch (error) {
+    console.error('Potion purchase failed:', error);
+    toast('Could not complete potion purchase. Try again.');
+  }
+}
+
+function closeShop() {
+  showScreen('battleScreen');
+  state.shopOpen = false;
+
+  if (!activePlayer().isAI) {
+    startTimer();
+  }
+}
 
 function openProfile() {
   updateProfileScreen();
@@ -2794,4 +2840,3 @@ updateHome();
 updateProfileScreen();
 initializeTutorial();
 initializeCloudProfile();
-}
