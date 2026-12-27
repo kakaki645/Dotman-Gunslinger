@@ -1,3 +1,4 @@
+
 'use strict';
 
 /* =========================================================
@@ -94,6 +95,17 @@ const STARTER_CARDS = [
 
 const STORAGE_KEY = 'magicSliceLocal_v2';
 const OLD_STORAGE_KEY = 'magicSliceLocal_v1';
+const BROWSER_ID_KEY = 'dotmanBrowserId';
+
+let browserId = localStorage.getItem(BROWSER_ID_KEY);
+
+if (!browserId) {
+  browserId = crypto.randomUUID();
+  localStorage.setItem(BROWSER_ID_KEY, browserId);
+}
+
+let cloudReady = false;
+let leaderboardRequest = 0;
 
 const $ = id => document.getElementById(id);
 
@@ -137,13 +149,144 @@ function defaultProfile() {
     pvpRating: 1000,
     pvcRating: 100,
     permanentShop: [],
-    singleUse: [],
+singleUse: [],
+ownedCharacters: ['the_rookie', 'sixshot'],
+equippedCharacter: 'the_rookie',
+characterCards: [],
     potions: 0,
     boards: { pvp: [], pvc: [] },
     history: [],
     createdAt: Date.now()
   };
 }
+
+async function initializeCloudProfile() {
+  try {
+    // One-time migration: the old browser ID is sent only to establish
+    // the first server-issued guest session. Later API calls use the cookie.
+    const sessionResponse = await fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        browserId,
+        username: profile.username
+      })
+    });
+
+    const sessionResult = await sessionResponse.json();
+
+    if (!sessionResponse.ok || !sessionResult.success) {
+      throw new Error(sessionResult.message || 'Could not create guest session');
+    }
+
+    // The legacy ID must not remain available for future profile claims.
+    localStorage.removeItem(BROWSER_ID_KEY);
+    browserId = null;
+
+    const response = await fetch('/api/player', {
+      credentials: 'same-origin'
+    });
+
+    const result = await response.json();
+
+    if (!result.success) {
+      throw new Error('Could not load cloud profile');
+    }
+
+    if (result.player) {
+      const p = result.player;
+
+      profile = {
+        ...profile,
+        username: p.display_name || p.username || profile.username,
+        points: p.points,
+        level: p.level,
+        xp: p.xp,
+        wins: p.wins,
+        losses: p.losses,
+        totalMatches: p.total_matches,
+        pvpRating: p.pvp_rating,
+        pvcRating: p.pvc_rating,
+        equippedCharacter: p.equipped_character || 'the_rookie',
+        permanentShop: p.permanent_shop || [],
+        singleUse: p.single_use || [],
+        potions: p.potions || 0
+      };
+        } else {
+      await syncProfileToCloud();
+    }
+
+    const ownershipResponse = await fetch('/api/ownership', {
+      credentials: 'same-origin'
+    });
+
+    const ownership = await ownershipResponse.json();
+
+    if (!ownership.success) {
+      throw new Error(
+        ownership.message || 'Could not load player ownership'
+      );
+    }
+
+    profile.ownedCharacters = [
+  'the_rookie',
+  'sixshot',
+  ...(ownership.characters || [])
+];
+
+profile.ownedCharacters = [...new Set(profile.ownedCharacters)];
+
+    profile.characterCards = (ownership.cards || [])
+      .filter(card =>
+        card.purchased ||
+        (
+          Array.isArray(card.granted_by_characters) &&
+          card.granted_by_characters.length > 0
+        )
+      )
+      .map(card => card.card_id);
+
+    cloudReady = true;
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+
+    updateHome();
+    updateProfileScreen();
+    renderLeaderboard('pvp');
+
+    console.log('Dotman cloud profile connected.');
+
+  } catch (error) {
+    console.error('Cloud profile connection failed:', error);
+    console.warn('Continuing with local profile storage.');
+  }
+}
+
+async function syncProfileToCloud() {
+  try {
+    const response = await fetch('/api/player', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({ profile })
+    });
+
+    const result = await response.json();
+
+    if (!result.success) {
+      throw new Error(result.message || 'Profile sync failed');
+    }
+
+    return result.player;
+
+  } catch (error) {
+    console.error('Profile cloud sync failed:', error);
+  }
+}
+
 
 function loadProfile() {
   try {
@@ -181,6 +324,9 @@ function saveProfile() {
     console.error('Could not save profile:', error);
     toast('Could not save your profile in this browser.');
   }
+  if (cloudReady) {
+  syncProfileToCloud();
+}
 
   updateHome();
   updateProfileScreen();
@@ -277,14 +423,262 @@ function updateHome() {
   $('homePoints').textContent = profile.points;
   $('homeWins').textContent = profile.wins;
   $('homeLosses').textContent = profile.losses;
-  $('homeCollection').textContent =
-    STARTER_CARDS.length + profile.permanentShop.length;
+  $('homeCollection').textContent = new Set([
+  ...STARTER_CARDS,
+  ...profile.permanentShop,
+  ...profile.characterCards
+]).size;
 
   renderLeaderboard('pvp');
 }
+const CHARACTER_DETAILS = {
+  the_rookie: {
+    name: 'The Rookie',
+    image: 'the-rookie.png',
+    passive: "Beginner's Luck",
+    description: 'Starts each match with 10 additional shield.',
+    unlocks: 'Starter cards'
+  },
+  sixshot: {
+    name: 'Sixshot',
+    image: 'sixshot.png',
+    passive: 'Quick Draw',
+    description: 'First attack each round deals 5 additional damage.',
+    unlocks: 'Starter cards'
+  },
+  steel_phantom: {
+    name: 'Steel Phantom',
+    image: 'steel-phantom.png',
+    passive: 'Iron Guard',
+    description: 'Reduces the first incoming attack each round by 10 damage.',
+    unlocks: 'Slow Kill'
+  },
+  deadeye: {
+    name: 'Deadeye',
+    image: 'deadeye.png',
+    passive: 'Precision Shot',
+    description: 'First successful attack each round has a 10% critical-hit chance.',
+    unlocks: 'Slow Kill'
+  },
+  gold_trigger: {
+    name: 'Gold Trigger',
+    image: 'gold-trigger.png',
+    passive: 'Executioner',
+    description: 'Deals 10 additional damage when the opponent has 50% HP or less.',
+    unlocks: 'Slow Kill, Heavy Shot'
+  },
+  red_havoc: {
+    name: 'Red Havoc',
+    image: 'red-havoc.png',
+    passive: 'Blood Rush',
+    description: 'Consecutive successful attacks gain 5 additional damage, up to 15.',
+    unlocks: 'Slow Kill, Heavy Shot'
+  },
+  grim_reaper: {
+    name: 'Grim Reaper',
+    image: 'grim-reaper.png',
+    passive: 'Soul Harvest',
+    description: 'Restores 15 HP after defeating an opponent.',
+    unlocks: 'Slow Kill, Heavy Shot, Skip'
+  },
+  nightfall: {
+    name: 'Nightfall',
+    image: 'nightfall.png',
+    passive: 'Shadow Focus',
+    description: 'Has a 15% chance to evade an incoming attack.',
+    unlocks: 'Slow Kill, Heavy Shot, Skip'
+  },
+  bloodhound: {
+    name: 'Bloodhound',
+    image: 'bloodhound.png',
+    passive: 'Predator Instinct',
+    description: 'Deals 10 additional damage when own HP is 50% or less.',
+    unlocks: 'Slow Kill, Heavy Shot, Skip, Health Plus'
+  },
+  shadow_viper: {
+    name: 'Shadow Viper',
+    image: 'shadow-viper.png',
+    passive: 'Venom Counter',
+    description: 'After successfully evading, the next attack deals 15 additional damage.',
+    unlocks: 'Slow Kill, Heavy Shot, Skip, Health Plus'
+  },
+  the_black_sovereign: {
+    name: 'The Black Sovereign',
+    image: 'the-black-sovereign.png',
+    passive: "Sovereign's Wrath",
+    description: 'Once per match below 50% HP, gains 20 shield and 20 additional attack damage.',
+    unlocks: 'Slow Kill, Heavy Shot, Skip, Health Plus, Grenade'
+  }
+};
+const GHOST_ROSTER = [
+  { id: 'the_rookie', name: 'The Rookie' },
+  { id: 'sixshot', name: 'Sixshot' },
+  { id: 'steel_phantom', name: 'Steel Phantom' },
+  { id: 'deadeye', name: 'Deadeye' },
+  { id: 'gold_trigger', name: 'Gold Trigger' },
+  { id: 'red_havoc', name: 'Red Havoc' },
+  { id: 'grim_reaper', name: 'Grim Reaper' },
+  { id: 'nightfall', name: 'Nightfall' },
+  { id: 'bloodhound', name: 'Bloodhound' },
+  { id: 'shadow_viper', name: 'Shadow Viper' },
+  { id: 'the_black_sovereign', name: 'The Black Sovereign' }
+];
+
+const CHARACTER_CARD_UNLOCKS = {
+  the_rookie: [],
+  sixshot: [],
+  steel_phantom: ['slow_kill'],
+  deadeye: ['slow_kill'],
+  gold_trigger: ['slow_kill', 'heavy_shot'],
+  red_havoc: ['slow_kill', 'heavy_shot'],
+  grim_reaper: ['slow_kill', 'heavy_shot', 'skip'],
+  nightfall: ['slow_kill', 'heavy_shot', 'skip'],
+  bloodhound: ['slow_kill', 'heavy_shot', 'skip', 'health_plus'],
+  shadow_viper: ['slow_kill', 'heavy_shot', 'skip', 'health_plus'],
+  the_black_sovereign: [
+    'slow_kill',
+    'heavy_shot',
+    'skip',
+    'health_plus',
+    'grenade'
+  ]
+};
+
+
+function renderMyCharacters() {
+  const owned = [...new Set([
+    'the_rookie',
+    'sixshot',
+    ...(profile.ownedCharacters || [])
+  ])].filter(id => CHARACTER_DETAILS[id]);
+
+  $('characterCount').textContent = owned.length;
+
+  const browser = $('characterBrowser');
+  const grid = $('myCharactersGrid');
+
+  $('openCharactersButton').onclick = () => {
+    browser.hidden = false;
+  };
+
+  $('closeCharactersButton').onclick = () => {
+    browser.hidden = true;
+  };
+
+  grid.innerHTML = owned.map(id => {
+    const character = CHARACTER_DETAILS[id];
+    const equipped = profile.equippedCharacter === id;
+
+    return `
+      <article class="collection-card character-selector-card">
+        <img
+          src="assets/${character.image}"
+          alt="${escapeHtml(character.name)}"
+        >
+
+        <div>
+          <strong>${escapeHtml(character.name)}</strong>
+
+          <small>${equipped ? 'CURRENTLY EQUIPPED' : 'UNLOCKED CHARACTER'}</small>
+
+          <button
+            class="secondary-button"
+            data-equip-character="${id}"
+            ${equipped ? 'disabled' : ''}
+          >
+            ${equipped ? 'EQUIPPED' : 'EQUIP CHARACTER'}
+          </button>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('[data-equip-character]').forEach(button => {
+    button.addEventListener('click', () => {
+      equipCharacter(button.dataset.equipCharacter);
+    });
+  });
+}
+
+
+
+
+async function equipCharacter(characterId) {
+  if (!profile.ownedCharacters.includes(characterId) &&
+      !['the_rookie', 'sixshot'].includes(characterId)) {
+    toast('You do not own this character.');
+    return;
+  }
+
+  if (profile.equippedCharacter === characterId) return;
+
+  const previousCharacter = profile.equippedCharacter;
+
+  profile.equippedCharacter = characterId;
+
+  // Update the interface immediately.
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+  renderMyCharacters();
+
+  document.querySelectorAll('[data-equip-character]').forEach(button => {
+    button.disabled = true;
+  });
+
+  try {
+    const result = await syncProfileToCloud();
+
+    if (!result) {
+      throw new Error('Could not save equipped character.');
+    }
+
+    toast(`${CHARACTER_DETAILS[characterId].name} equipped.`);
+
+  } catch (error) {
+    profile.equippedCharacter = previousCharacter;
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+    renderMyCharacters();
+
+    console.error('Character selection failed:', error);
+    toast('Could not save character selection.');
+
+  } finally {
+    document.querySelectorAll('[data-equip-character]').forEach(button => {
+      if (button.dataset.equipCharacter !== profile.equippedCharacter) {
+        button.disabled = false;
+      }
+    });
+  }
+}
+
 
 function updateProfileScreen() {
   $('profileName').textContent = profile.username;
+  let usernameEditor = document.getElementById('profileUsernameInput');
+
+if (!usernameEditor) {
+  $('profileName').insertAdjacentHTML('afterend', `
+    <div id="usernameEditor" style="margin:12px 0;">
+      <input
+        id="profileUsernameInput"
+        type="text"
+        maxlength="20"
+        placeholder="Choose your username"
+        autocomplete="off"
+        style="padding:10px;width:65%;max-width:220px;"
+      >
+      <button id="saveUsernameButton" type="button">
+        SAVE
+      </button>
+    </div>
+  `);
+
+  usernameEditor = document.getElementById('profileUsernameInput');
+}
+
+if (document.activeElement !== usernameEditor) {
+  usernameEditor.value = profile.username;
+}
   $('profileLevel').textContent = profile.level;
   $('profilePoints').textContent = profile.points;
   $('profileWins').textContent = profile.wins;
@@ -303,13 +697,18 @@ function updateProfileScreen() {
   $('profileRating').textContent = profile.pvpRating;
   $('profileComputerRating').textContent = profile.pvcRating;
   $('profilePotions').textContent = profile.potions;
+renderMyCharacters();
 
   renderCollection();
   renderHistory();
 }
 
 function renderCollection() {
-  const collection = [...STARTER_CARDS, ...profile.permanentShop];
+ const collection = [
+  ...STARTER_CARDS,
+  ...profile.permanentShop,
+  ...profile.characterCards
+];
   const unique = [...new Set(collection)];
 
   $('collectionCount').textContent = unique.length;
@@ -323,7 +722,13 @@ function renderCollection() {
         <img src="${imagePath(id)}" alt="${escapeHtml(card.name)}">
         <div>
           <strong>${escapeHtml(card.name)}</strong>
-          <small>${profile.permanentShop.includes(id) ? 'PERMANENTLY UNLOCKED' : 'STARTER CARD'}</small>
+         <small>${
+  profile.permanentShop.includes(id)
+    ? 'PERMANENTLY UNLOCKED'
+    : profile.characterCards.includes(id)
+      ? 'CHARACTER UNLOCK'
+      : 'STARTER CARD'
+}</small>
           <p>${escapeHtml(card.desc)}</p>
         </div>
       </article>
@@ -348,47 +753,110 @@ function renderHistory() {
     : '<p class="muted">No matches recorded yet.</p>';
 }
 
-function renderLeaderboard(board) {
+
+async function renderLeaderboard(board) {
   document.querySelectorAll('[data-board]').forEach(button => {
     button.classList.toggle('selected', button.dataset.board === board);
   });
 
-  const fallback = board === 'pvp'
-    ? [
-        { name: 'You', score: profile.pvpRating },
-        { name: 'BladeRunner', score: 1180 },
-        { name: 'GhostHunter', score: 1120 }
-      ]
-    : [
-        { name: 'You', score: profile.pvcRating },
-        { name: 'TrainingAce', score: 160 },
-        { name: 'BotSlayer', score: 145 }
-      ];
+  const requestId = ++leaderboardRequest;
+  const container = $('leaderboardRows');
 
-  const rows = [...fallback].sort((a, b) => b.score - a.score).slice(0, 5);
+  if (!container) return;
 
-  $('leaderboardRows').innerHTML = rows.map((row, index) => `
-    <div class="leader-row">
-      <span class="rank">#${index + 1}</span>
-      <span class="leader-name">${escapeHtml(row.name)}</span>
-      <b>${row.score} ${board === 'pvp' ? 'RATING' : 'PTS'}</b>
-    </div>
-  `).join('');
+  container.innerHTML = '<p class="muted">Loading leaderboard...</p>';
+
+  try {
+    const response = await fetch(
+      `/api/leaderboard?board=${encodeURIComponent(board)}`
+    );
+
+    const result = await response.json();
+
+    if (!result.success) {
+      throw new Error('Leaderboard request failed');
+    }
+
+    if (requestId !== leaderboardRequest) return;
+
+    const rows = result.players || [];
+
+    if (!rows.length) {
+      container.innerHTML =
+        '<p class="muted">No players on this leaderboard yet.</p>';
+      return;
+    }
+
+    const ratingKey = board === 'pvp'
+      ? 'pvp_rating'
+      : 'pvc_rating';
+
+    container.innerHTML = rows.map((player, index) => `
+      <div class="leader-row">
+        <span class="rank">#${index + 1}</span>
+        <span class="leader-name">
+          ${escapeHtml(player.display_name || player.username || 'Gunslinger')}
+        </span>
+        <b>${player[ratingKey]} ${board === 'pvp' ? 'RATING' : 'PTS'}</b>
+      </div>
+    `).join('');
+
+  } catch (error) {
+    console.error('Leaderboard loading failed:', error);
+
+    if (requestId === leaderboardRequest) {
+      container.innerHTML =
+        '<p class="muted">Leaderboard unavailable. Please try again.</p>';
+    }
+  }
 }
+
 
 /* =========================================================
    PLAYER AND MATCH SETUP
    ========================================================= */
 
-function playerTemplate(name, isAI = false, level = 1, isHuman = false) {
+function playerTemplate(
+  name,
+  isAI = false,
+  level = 1,
+  isHuman = false,
+  characterIdOverride = null
+) {
   const collection = [...STARTER_CARDS];
 
   if (isHuman) {
-    collection.push(...profile.permanentShop);
-  }
+  const characterCards =
+    CHARACTER_CARD_UNLOCKS[profile.equippedCharacter] || [];
+
+  collection.push(
+    ...profile.permanentShop,
+    ...characterCards
+  );
+}
+
+  const characterId = isHuman
+  ? (profile.equippedCharacter || 'the_rookie')
+  : (characterIdOverride || 'sixshot');
 
   return {
     name,
+    characterId,
+    passiveUsed: false,
+passiveTriggered: false,
+
+quickDrawUsed: false,
+ironGuardUsed: false,
+precisionShotUsed: false,
+
+bloodRushCount: 0,
+soulHarvestUsed: false,
+nightfallUsed: false,
+venomReady: false,
+sovereignTriggered: false,
+sovereignBonusReady: false,
+
+consecutiveAttacks: 0,
     hp: 200,
     maxHp: 200,
     shield: 0,
@@ -405,7 +873,7 @@ function playerTemplate(name, isAI = false, level = 1, isHuman = false) {
     level,
     isAI,
     isHuman,
-    collection,
+    collection: [...new Set(collection)],
     hand: [],
     singleInventory: isHuman ? [...profile.singleUse] : [],
     wins: 0
@@ -432,18 +900,34 @@ function startMatch(mode) {
 
   let playerTwo;
 
-  if (mode === 'pvp') {
-    playerTwo = playerTemplate('PLAYER 2', false, 1, false);
-  } else {
-    playerTwo = playerTemplate(
-      mode === 'ghost' ? 'GHOST 1' : 'COMPUTER',
-      true,
-      Math.max(1, profile.level + 1),
-      false
-    );
-  }
+    if (mode === 'pvp') {
+  // Player versus Player: both players are human.
+  playerTwo = playerTemplate(
+    'PLAYER 2',
+    false,
+    1,
+    false
+  );
+
+} else {
+  // Player versus Computer or Ghost Mode.
+  const isGhost = mode === 'ghost';
+  const firstGhost = isGhost ? GHOST_ROSTER[0] : null;
+
+  playerTwo = playerTemplate(
+    isGhost ? firstGhost.name : 'COMPUTER',
+    true,
+    Math.max(1, profile.level + 1),
+    false,
+    isGhost ? firstGhost.id : null
+  );
+}
 
   state.players = [playerOne, playerTwo];
+if (playerOne.characterId === 'the_rookie') {
+  playerOne.shield += 10;
+  log(`${playerOne.name} activated Beginner's Luck: +10 shield.`);
+}
 
   $('modeLabel').textContent =
     mode === 'pvp' ? 'PLAYER VS PLAYER' :
@@ -459,8 +943,18 @@ function startMatch(mode) {
   $('opponentName').textContent = playerTwo.name;
   $('playerName').textContent = profile.username;
 
-  $('playerArt').src = 'assets/player1.webp';
-  $('opponentArt').src = 'assets/player2.webp';
+  const equippedCharacter =
+  CHARACTER_DETAILS[profile.equippedCharacter]
+    ? profile.equippedCharacter
+    : 'the_rookie';
+
+$('playerArt').src =
+  `assets/${CHARACTER_DETAILS[equippedCharacter].image}`;
+
+const opponentCharacter =
+  CHARACTER_DETAILS[playerTwo.characterId] || CHARACTER_DETAILS.sixshot;
+
+$('opponentArt').src = `assets/${opponentCharacter.image}`;
 
   $('playerArt').style.display = '';
   $('opponentArt').style.display = '';
@@ -479,12 +973,21 @@ function beginTurn(first = false) {
   if (state.matchOver) return;
 
   const player = activePlayer();
+player.passiveUsed = false;
+player.quickDrawUsed = false;
+player.ironGuardUsed = false;
+player.precisionShotUsed = false;
+
+player.bloodRushCount = 0;
+player.soulHarvestUsed = false;
 
   if (!first) {
-    player.powerLimit = Math.min(7, player.powerLimit + player.pendingLimit);
-    player.pendingLimit = 0;
-    player.power = Math.min(player.powerLimit, player.power + 5);
-  }
+  player.powerLimit = Math.min(7, player.powerLimit + player.pendingLimit);
+  player.pendingLimit = 0;
+
+  // Carry unused power forward and regenerate 5.
+  player.power = Math.min(7, player.power + 5);
+}
 
   const drawPool = [...player.collection, ...player.singleInventory];
   player.hand = shuffle(drawPool).slice(0, 3);
@@ -558,12 +1061,84 @@ function statusHTML(player) {
     `<span class="status-chip">${escapeHtml(status)}</span>`
   ).join('');
 }
+function renderGhostProgress() {
+  const section = $('ghostProgress');
+
+  if (!section) return;
+
+  // Keep the progress section hidden outside Ghost Gauntlet.
+  if (state.mode !== 'ghost') {
+    section.hidden = true;
+    return;
+  }
+
+  section.hidden = false;
+
+  const total = GHOST_ROSTER.length;
+  const defeated = Math.min(state.ghostWins, total);
+  const currentStage = Math.min(state.ghostStage, total);
+  const remainingAhead = Math.max(0, total - currentStage);
+
+  $('ghostProgressCount').textContent =
+    `${defeated} / ${total} DEFEATED`;
+
+  $('ghostProgressBar').style.width =
+    `${(defeated / total) * 100}%`;
+
+  $('ghostProgressCurrent').textContent =
+    `CURRENT: ${GHOST_ROSTER[currentStage - 1].name.toUpperCase()}`;
+
+  $('ghostProgressRemaining').textContent =
+    `${remainingAhead} AHEAD`;
+
+  $('ghostProgressGrid').innerHTML = GHOST_ROSTER.map(
+    (ghost, index) => {
+      const character = CHARACTER_DETAILS[ghost.id];
+
+      const isCleared = index < defeated;
+      const isCurrent = index === currentStage - 1;
+
+      const status = isCleared
+        ? 'CLEARED'
+        : isCurrent
+          ? 'CURRENT OPPONENT'
+          : 'LOCKED';
+
+      const cardClass = isCleared
+        ? 'cleared'
+        : isCurrent
+          ? 'current'
+          : 'locked';
+
+      return `
+        <article class="ghost-progress-card ${cardClass}">
+          <img
+            src="assets/${character.image}"
+            alt="${escapeHtml(character.name)}"
+          >
+
+          <div>
+            <strong>${escapeHtml(character.name)}</strong>
+            <small>${status}</small>
+          </div>
+        </article>
+      `;
+    }
+  ).join('');
+}
 
 function renderBattle() {
   if (state.players.length !== 2) return;
 
   const player = state.players[0];
   const opponent = state.players[1];
+  const opponentDetails =
+  CHARACTER_DETAILS[opponent.characterId] || CHARACTER_DETAILS.sixshot;
+
+$('opponentName').textContent = opponent.name;
+$('opponentArt').src = `assets/${opponentDetails.image}`;
+$('opponentArt').alt = opponent.name;
+$('opponentArt').style.display = '';
   const current = activePlayer();
 
   $('roundNumber').textContent = state.round;
@@ -692,27 +1267,139 @@ function applyCard(player, opponent, id) {
   const damageBonus = Math.max(0, player.buff - opponent.debuff);
 
   switch (card.type) {
-    case 'attack':
-      dealDamage(
-        player,
-        opponent,
-        card.damage + damageBonus,
-        card.bullets || 1,
-        id === 'grenade' ? 'grenade' : 'gun'
+  case 'attack': {
+  let attackDamage = card.damage + damageBonus;
+
+  // Sixshot: Quick Draw.
+  if (
+    player.characterId === 'sixshot' &&
+    !player.quickDrawUsed
+  ) {
+    attackDamage += 5;
+    player.quickDrawUsed = true;
+    log('Quick Draw activated: +5 attack damage.');
+  }
+
+  // Deadeye: Precision Shot.
+  if (
+    player.characterId === 'deadeye' &&
+    !player.precisionShotUsed
+  ) {
+    attackDamage = Math.floor(attackDamage * 1.15);
+    player.precisionShotUsed = true;
+    log('Precision Shot activated: +15% attack damage.');
+  }
+
+  // Gold Trigger: Executioner.
+  if (
+    player.characterId === 'gold_trigger' &&
+    opponent.hp <= opponent.maxHp / 2
+  ) {
+    attackDamage += 10;
+    log('Executioner activated: +10 attack damage.');
+  }
+
+  // Red Havoc: Blood Rush.
+  const bloodRushBonus =
+    player.characterId === 'red_havoc'
+      ? Math.min(15, (player.bloodRushCount + 1) * 5)
+      : 0;
+
+  if (bloodRushBonus > 0) {
+    attackDamage += bloodRushBonus;
+  }
+
+  // Grim Reaper: Soul Harvest.
+  // Its healing is applied after a successful attack.
+
+  // Bloodhound: Predator Instinct.
+  if (
+    player.characterId === 'bloodhound' &&
+    player.hp <= player.maxHp / 2
+  ) {
+    attackDamage += 10;
+    log('Predator Instinct activated: +10 attack damage.');
+  }
+
+  // Shadow Viper: Venom Counter.
+  if (
+    player.characterId === 'shadow_viper' &&
+    player.venomReady
+  ) {
+    attackDamage += 15;
+    player.venomReady = false;
+    log('Venom Counter activated: +15 attack damage.');
+  }
+
+  // The Black Sovereign: Sovereign's Wrath.
+  if (
+    player.characterId === 'the_black_sovereign' &&
+    player.sovereignBonusReady
+  ) {
+    attackDamage += 20;
+    player.sovereignBonusReady = false;
+    log("Sovereign's Wrath: +20 attack damage.");
+  }
+
+  const dealt = dealDamage(
+    player,
+    opponent,
+    attackDamage,
+    card.bullets || 1,
+    id === 'grenade' ? 'grenade' : 'gun'
+  );
+
+  // Red Havoc: consecutive successful attacks.
+  if (player.characterId === 'red_havoc') {
+    if (dealt > 0) {
+      player.bloodRushCount = Math.min(
+        3,
+        player.bloodRushCount + 1
+      );
+    } else {
+      player.bloodRushCount = 0;
+    }
+  }
+
+  // Grim Reaper: restore 10 HP after first successful attack each round.
+  if (
+    player.characterId === 'grim_reaper' &&
+    dealt > 0 &&
+    !player.soulHarvestUsed
+  ) {
+    const healed = Math.min(10, player.maxHp - player.hp);
+
+    player.hp += healed;
+    player.soulHarvestUsed = true;
+
+    if (healed > 0) {
+      floatText(
+        player === state.players[0]
+          ? 'playerPanel'
+          : 'opponentPanel',
+        `+${healed}`,
+        true
       );
 
-      if (card.stealPower) {
-        const stolen = Math.min(card.stealPower, opponent.power);
-        opponent.power -= stolen;
-        player.power = Math.min(player.powerLimit, player.power + stolen);
-        log(`${player.name} stole ${stolen} power.`);
-      } else {
-        log(`${player.name} used ${card.name}.`);
-      }
-      break;
+      log(`Soul Harvest restored ${healed} HP.`);
+    }
+  }
+
+  if (card.stealPower) {
+    const stolen = Math.min(card.stealPower, opponent.power);
+    opponent.power -= stolen;
+    player.power = Math.min(player.powerLimit, player.power + stolen);
+    log(`${player.name} stole ${stolen} power.`);
+  } else {
+    log(`${player.name} used ${card.name}.`);
+  }
+
+  break;
+}
 
     case 'shield':
       player.shield += card.shield;
+
       log(`${player.name} gained ${card.shield} shield.`);
       break;
 
@@ -777,23 +1464,52 @@ function dealDamage(attacker, target, amount, bulletCount = 1, soundType = 'gun'
   } else {
     gunSound(bulletCount);
   }
+
   animateBullet(attacker, target, bulletCount);
 
-  let damage = Math.max(0, amount);
+  const isGrenade = soundType === 'grenade';
+let damage = Math.max(0, amount);
 
-  // Evade cancels the entire incoming volley.
-  // It does not consume shield or affect HP.
-  if (target.evade > 0) {
-    target.evade = 0;
-    log(`${target.name} evaded the complete attack!`);
-    return 0;
+  // Steel Phantom: first incoming attack, -10 damage.
+  if (
+    target.characterId === 'steel_phantom' &&
+    !target.ironGuardUsed
+  ) {
+    damage = Math.max(0, damage - 10);
+    target.ironGuardUsed = true;
+    log('Iron Guard activated: 10 damage blocked.');
   }
 
-  // Shield absorbs damage before HP.
-  const blocked = Math.min(target.shield, damage);
+  // Nightfall: first incoming attack, -50%, once per match.
+  if (
+    target.characterId === 'nightfall' &&
+    !target.nightfallUsed
+  ) {
+    damage = Math.floor(damage * 0.5);
+    target.nightfallUsed = true;
+    log('Shadow Focus activated: 50% damage reduction.');
+  }
 
-  target.shield -= blocked;
-  damage -= blocked;
+  // Grenades cannot be evaded.
+if (!isGrenade && target.evade > 0) {
+  target.evade = 0;
+
+  // Shadow Viper prepares its next attack.
+  if (target.characterId === 'shadow_viper') {
+    target.venomReady = true;
+    log('Venom Counter activated: next attack gains 15 damage.');
+  }
+
+  log(`${target.name} evaded the complete attack!`);
+  return 0;
+}
+
+
+ // Grenades bypass shields completely.
+const blocked = isGrenade ? 0 : Math.min(target.shield, damage);
+
+target.shield -= blocked;
+damage -= blocked;
 
   if (damage > 0) {
     target.hp = Math.max(0, target.hp - damage);
@@ -809,6 +1525,20 @@ function dealDamage(attacker, target, amount, bulletCount = 1, soundType = 'gun'
 
   if (blocked > 0) {
     log(`${target.name}'s shield absorbed ${blocked} damage.`);
+  }
+
+  // Black Sovereign: trigger once when HP reaches 50% or below.
+  if (
+    target.characterId === 'the_black_sovereign' &&
+    !target.sovereignTriggered &&
+    target.hp > 0 &&
+    target.hp <= target.maxHp / 2
+  ) {
+    target.sovereignTriggered = true;
+    target.shield += 20;
+    target.sovereignBonusReady = true;
+
+    log("Sovereign's Wrath activated: +20 shield and +20 next attack damage.");
   }
 
   return damage;
@@ -1042,7 +1772,11 @@ function usePotion() {
    MATCH RESULTS AND PROGRESSION
    ========================================================= */
 
-function recordMatch(won, opponentName, pointsDelta, mode) {
+async function recordMatch(won, opponentName, pointsDelta, mode) {
+  // Update points immediately. The server will confirm the balance.
+  const previousPoints = profile.points;
+  profile.points += pointsDelta;
+
   profile.totalMatches++;
 
   if (won) {
@@ -1052,8 +1786,6 @@ function recordMatch(won, opponentName, pointsDelta, mode) {
     profile.losses++;
     addXP(5);
   }
-
-  profile.points = Math.max(0, profile.points + pointsDelta);
 
   if (mode === 'pvp') {
     profile.pvpRating = Math.max(
@@ -1078,79 +1810,224 @@ function recordMatch(won, opponentName, pointsDelta, mode) {
   profile.history = profile.history.slice(0, 50);
 
   saveProfile();
+
+  // Update the cloud balance without blocking the result screen.
+  void (async () => {
+    try {
+      const response = await fetch('/api/points/adjust', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({ delta: pointsDelta })
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || 'Points update failed');
+      }
+
+      profile.points = result.points;
+      saveProfile();
+
+      const balance = $('resultBalance');
+      if (balance) {
+        balance.textContent = `${profile.points} points available`;
+      }
+
+    } catch (error) {
+      profile.points = previousPoints;
+      saveProfile();
+
+      console.error('Match points update failed:', error);
+      toast('Points could not be saved. Please refresh and check your balance.');
+    }
+  })();
+
+  return true;
 }
 
-function finishMatch(winnerIndex) {
+async function applyCloudPointsDelta(delta) {
+  try {
+    const response = await fetch('/api/points/adjust', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({ delta })
+    });
+
+    const result = await response.json();
+
+    if (!result.success) {
+      throw new Error(result.message || 'Points update failed');
+    }
+
+    profile.points = result.points;
+    return true;
+
+  } catch (error) {
+    console.error('Cloud points update failed:', error);
+    toast('Could not update points. Please try again.');
+    return false;
+  }
+}
+function startGhostCountdown(nextStage, carriedHP) {
+  const overlay = $('ghostCountdown');
+  const number = $('ghostCountdownNumber');
+  const message = $('ghostCountdownMessage');
+  const opponentName = $('ghostCountdownOpponent');
+
+  const nextGhost = GHOST_ROSTER[nextStage - 1];
+
+  if (!nextGhost) {
+    console.error('Ghost opponent not found:', nextStage);
+    return;
+  }
+
+  overlay.classList.add('active');
+  opponentName.textContent = nextGhost.name;
+
+  const countdownSteps = [
+    'NEXT OPPONENT INCOMING',
+    'GET READY',
+    'PREPARE FOR BATTLE'
+  ];
+
+  let count = 3;
+
+  function tick() {
+    number.textContent = count;
+    message.textContent = countdownSteps[3 - count];
+
+    if (count > 1) {
+      count--;
+      setTimeout(tick, 1000);
+      return;
+    }
+
+    // Three-second countdown has finished.
+    const player = state.players[0];
+
+    // Carry over HP using the agreed formula.
+    player.hp = Math.min(100 + carriedHP, 200);
+
+    // Reset potion usage for the next Ghost battle.
+state.potionUsed = false;
+state.potionAvailable = profile.potions > 0;
+
+    // Create the next opponent from the official roster.
+    state.players[1] = playerTemplate(
+      nextGhost.name,
+      true,
+      profile.level + nextStage,
+      false,
+      nextGhost.id
+    );
+
+    state.turn = 1;
+    state.round++;
+    state.matchOver = false;
+
+    number.textContent = 'GO';
+    message.textContent = 'NEXT OPPONENT ENTERS';
+
+    // Refresh the battle behind the overlay.
+    renderBattle();
+
+    setTimeout(() => {
+      overlay.classList.remove('active');
+      beginTurn(false);
+    }, 500);
+  }
+
+  tick();
+}
+
+async function finishMatch(winnerIndex) {
   state.matchOver = true;
   stopTimer();
 
   const winner = state.players[winnerIndex];
 
   if (state.mode === 'ghost') {
-    if (winnerIndex === 0) {
-      state.ghostWins++;
+   if (winnerIndex === 0) {
+  state.ghostWins++;
 
-      if (state.ghostStage >= 5) {
-        const reward = state.ghostWins * 10;
+  // Check whether all 11 opponents have been defeated.
+  if (state.ghostStage >= GHOST_ROSTER.length) {
+  const reward = state.ghostWins * 10;
 
-        profile.points += reward;
-        addXP(50);
-        profile.totalMatches++;
-        profile.wins++;
+    if (!(await applyCloudPointsDelta(reward))) return;
 
-        saveProfile();
-
-        $('ghostResultTitle').textContent = 'GAUNTLET CLEARED';
-        $('ghostResultMessage').textContent =
-          `You defeated all ${state.ghostWins} ghost opponents and earned ${reward} points.`;
-
-        showScreen('ghostResultScreen');
-        return;
-      }
-
-      state.ghostStage++;
-
-      state.players[1] = playerTemplate(
-        `GHOST ${state.ghostStage}`,
-        true,
-        profile.level + state.ghostStage,
-        false
-      );
-
-      state.matchOver = false;
-      state.turn = 1;
-      state.round++;
-
-      log(`Ghost ${state.ghostStage - 1} defeated. Next opponent incoming.`);
-
-      beginTurn(false);
-      return;
-    }
-
-    const reward = state.ghostWins * 10;
-
-    profile.points += reward;
-    addXP(state.ghostWins * 10);
+    addXP(50);
     profile.totalMatches++;
-    profile.losses++;
-
-    profile.history.unshift({
-      result: 'LOSS',
-      mode: 'GHOST RUN',
-      opponent: `Ghost ${state.ghostStage}`,
-      points: reward,
-      date: new Date().toISOString()
-    });
+    profile.wins++;
 
     saveProfile();
 
-    $('ghostResultTitle').textContent = 'RUN OVER';
+    $('ghostResultTitle').textContent = 'GAUNTLET CLEARED';
     $('ghostResultMessage').textContent =
-      `You defeated ${state.ghostWins} ghost opponent${state.ghostWins === 1 ? '' : 's'} and earned ${reward} points.`;
+      `You defeated all ${state.ghostWins} ghost opponents and earned ${reward} points.`;
 
     showScreen('ghostResultScreen');
     return;
   }
+
+  // Save the player's remaining HP.
+  const carriedHP = state.players[0].hp;
+
+  // Move to the next opponent.
+  state.ghostStage++;
+
+  log(`${GHOST_ROSTER[state.ghostStage - 2].name} defeated.`);
+
+  // Start the countdown before the next opponent appears.
+  startGhostCountdown(state.ghostStage, carriedHP);
+
+  return;
+}
+    const reward = state.ghostWins * 10;
+
+
+// Show the defeat screen immediately.
+$('ghostResultTitle').textContent = 'DEFEATED';
+$('ghostResultMessage').textContent =
+  `Your Ghost Gauntlet run has ended. You defeated ${state.ghostWins} ghost opponent${state.ghostWins === 1 ? '' : 's'}.`;
+
+showScreen('ghostResultScreen');
+
+// Save the earned reward.
+if (reward > 0) {
+  if (!(await applyCloudPointsDelta(reward))) {
+    $('ghostResultMessage').textContent =
+      'Your run has ended, but your points reward could not be saved. Please try again.';
+    return;
+  }
+}
+
+addXP(state.ghostWins * 10);
+profile.totalMatches++;
+profile.losses++;
+
+profile.history.unshift({
+  result: 'LOSS',
+  mode: 'GHOST RUN',
+  opponent: `Ghost ${state.ghostStage}`,
+  points: reward,
+  date: new Date().toISOString()
+});
+
+saveProfile();
+
+$('ghostResultMessage').textContent =
+  `You defeated ${state.ghostWins} ghost opponent${state.ghostWins === 1 ? '' : 's'} and earned ${reward} points.`;
+
+return;
+}
 
   const won = winnerIndex === 0;
 
@@ -1158,7 +2035,7 @@ function finishMatch(winnerIndex) {
     ? (state.mode === 'pvp' ? 20 : 10)
     : (state.mode === 'pvp' ? -10 : -5);
 
-  recordMatch(won, winner.name, delta, state.mode);
+  await recordMatch(won, winner.name, delta, state.mode);
 
   $('resultSymbol').textContent = won ? '✦' : '×';
   $('resultTitle').textContent = won ? 'VICTORY' : 'DEFEAT';
@@ -1246,7 +2123,8 @@ function openShop() {
   $('shopPoints').textContent = profile.points;
 
   renderShop();
-  showScreen('shopScreen');
+renderCharacterShop();
+showScreen('shopScreen');
 }
 
 function renderShop() {
@@ -1312,77 +2190,215 @@ function renderShop() {
     button.addEventListener('click', buyPotion);
   });
 }
+const CHARACTER_SHOP = [
+  { id: 'steel_phantom', name: 'Steel Phantom', price: 500, image: 'steel-phantom.png' },
+  { id: 'deadeye', name: 'Deadeye', price: 750, image: 'deadeye.png' },
+  { id: 'gold_trigger', name: 'Gold Trigger', price: 1000, image: 'gold-trigger.png' },
+  { id: 'red_havoc', name: 'Red Havoc', price: 1250, image: 'red-havoc.png' },
+  { id: 'grim_reaper', name: 'Grim Reaper', price: 1500, image: 'grim-reaper.png' },
+  { id: 'nightfall', name: 'Nightfall', price: 1800, image: 'nightfall.png' },
+  { id: 'bloodhound', name: 'Bloodhound', price: 2100, image: 'bloodhound.png' },
+  { id: 'shadow_viper', name: 'Shadow Viper', price: 2500, image: 'shadow-viper.png' },
+  { id: 'the_black_sovereign', name: 'The Black Sovereign', price: 3000, image: 'the-black-sovereign.png' }
+];
 
-function buyShop(id, kind) {
-  const item = SHOP.find(entry => entry.id === id);
+function renderCharacterShop() {
+  $('characterShopPoints').textContent = profile.points;
 
-  if (!item || !CARD_DEFS[id]) return;
+  $('characterShopGrid').innerHTML = CHARACTER_SHOP.map(character => {
+    const owned = profile.ownedCharacters.includes(character.id);
+    const canAfford = profile.points >= character.price;
+    const details = CHARACTER_DETAILS[character.id];
 
-  const cost = kind === 'single' ? item.single : item.permanent;
+    return `
+      <article class="shop-item character-shop-item">
+        <img src="assets/${character.image}"
+          alt="${escapeHtml(character.name)}"
+          onerror="this.style.display='none'">
 
-  if (profile.points < cost) {
+        <div class="shop-item-content">
+          <h3>${escapeHtml(details?.name || character.name)}</h3>
+
+          <div class="character-details">
+            <p><strong>PASSIVE: ${escapeHtml(details?.passive || 'None')}</strong></p>
+            <p>${escapeHtml(details?.description || '')}</p>
+            <p><strong>UNLOCKS:</strong> ${escapeHtml(details?.unlocks || 'Starter cards')}</p>
+          </div>
+
+          <div class="shop-prices">
+            <button data-buy-character="${character.id}"
+              ${owned || !canAfford ? 'disabled' : ''}>
+              ${owned ? 'OWNED' : 'UNLOCK CHARACTER'}
+              <b>${owned ? 'UNLOCKED' : `${character.price} PTS`}</b>
+            </button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  document.querySelectorAll('[data-buy-character]').forEach(button => {
+    button.addEventListener('click', () => {
+      buyCharacter(button.dataset.buyCharacter);
+    });
+  });
+}
+
+async function buyCharacter(characterId) {
+  const character = CHARACTER_SHOP.find(item => item.id === characterId);
+
+  if (!character) {
+    toast('Character not found.');
+    return;
+  }
+
+  if (profile.ownedCharacters.includes(characterId)) {
+    toast('You already own this character.');
+    return;
+  }
+
+  if (profile.points < character.price) {
     toast('Not enough points.');
     return;
   }
 
-  if (kind === 'permanent' && profile.permanentShop.includes(id)) {
-    toast('You already own this card permanently.');
-    return;
-  }
+  try {
+    const response = await fetch('/api/character/purchase', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({ characterId })
+    });
 
-  if (kind === 'single') {
-    profile.singleUse.push(id);
-  } else {
-    profile.permanentShop.push(id);
+    const result = await response.json();
 
-    if (state.players[0]) {
-      state.players[0].collection.push(id);
+    if (!result.success) {
+      toast(result.message || 'Character purchase failed.');
+      return;
     }
+
+    profile.points = result.remaining_points;
+
+    const ownershipResponse = await fetch('/api/ownership', {
+      credentials: 'same-origin'
+    });
+
+    const ownership = await ownershipResponse.json();
+
+    if (!ownership.success) {
+      throw new Error('Could not refresh ownership.');
+    }
+
+    profile.ownedCharacters = ownership.characters || [];
+
+    profile.characterCards = (ownership.cards || [])
+      .filter(card =>
+        card.purchased ||
+        (
+          Array.isArray(card.granted_by_characters) &&
+          card.granted_by_characters.length > 0
+        )
+      )
+      .map(card => card.card_id);
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+
+    updateHome();
+    updateProfileScreen();
+
+    $('shopPoints').textContent = profile.points;
+    renderShop();
+    renderCharacterShop();
+
+    toast(`${character.name} unlocked successfully.`);
+
+  } catch (error) {
+    console.error('Character purchase failed:', error);
+    toast('Could not complete character purchase. Try again.');
   }
-
-  profile.points -= cost;
-
-  saveProfile();
-
-  $('shopPoints').textContent = profile.points;
-
-  renderShop();
-  renderBattle();
-
-  toast(
-    kind === 'single'
-      ? `${CARD_DEFS[id].name} purchased for one match.`
-      : `${CARD_DEFS[id].name} permanently unlocked.`
-  );
 }
 
-function buyPotion() {
+async function buyShop(id, kind) {
+const item = SHOP.find(entry => entry.id === id);
+
+if (!item || !CARD_DEFS[id]) return;
+
+if (!['single', 'permanent'].includes(kind)) return;
+
+if (
+kind === 'permanent' &&
+profile.permanentShop.includes(id)
+) {
+toast('You already own this card permanently.');
+return;
+}
+
+const cost = kind === 'single'
+? item.single
+: item.permanent;
+
+if (profile.points < cost) {
+toast('Not enough points.');
+return;
+}
+
+try {
+const response = await fetch('/api/shop/purchase', {
+method: 'POST',
+headers: {
+'Content-Type': 'application/json'
+},
+credentials: 'same-origin',
+body: JSON.stringify({ itemId: id, kind })
+});
+
+const result = await response.json();
+
+if (!result.success) {
+toast(result.message || 'Purchase failed.');
+return;
+}
+
+profile.points = result.remaining_points;
+
+if (kind === 'single') {
+profile.singleUse.push(id);
+} else {
+profile.permanentShop.push(id);
+
+if (state.players[0]) {
+state.players[0].collection.push(id);
+}
+}
+
+localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+
+updateHome();
+updateProfileScreen();
+
+$('shopPoints').textContent = profile.points;
+
+renderShop();
+renderBattle();
+
+toast(
+  kind === 'single'
+    ? `${CARD_DEFS[id].name} purchased for one match.`
+    : `${CARD_DEFS[id].name} permanently unlocked.`
+);
+
+} catch (error) {
+console.error('Shop purchase failed:', error);
+toast('Could not complete purchase. Try again.');
+}
+}
+async function buyPotion() {
   if (profile.points < POTION.price) {
     toast('Not enough points.');
     return;
   }
-
-  profile.points -= POTION.price;
-  profile.potions++;
-
-  saveProfile();
-
-  $('shopPoints').textContent = profile.points;
-
-  renderShop();
-  renderBattle();
-
-  toast('Healing potion purchased.');
-}
-
-function closeShop() {
-  showScreen('battleScreen');
-  state.shopOpen = false;
-
-  if (!activePlayer().isAI) {
-    startTimer();
-  }
-}
 
 /* =========================================================
    NAVIGATION
@@ -1391,6 +2407,24 @@ function closeShop() {
 function openProfile() {
   updateProfileScreen();
   showScreen('profileScreen');
+}
+function saveUsername() {
+  const input = $('profileUsernameInput');
+
+  if (!input) return;
+
+  const username = input.value.trim();
+
+  if (!/^[a-zA-Z0-9_ ]{3,20}$/.test(username)) {
+    toast('Use 3–20 letters, numbers, spaces or underscores.');
+    return;
+  }
+
+  profile.username = username;
+
+  saveProfile();
+
+  toast('Username updated.');
 }
 
 function closeProfile() {
@@ -1611,14 +2645,70 @@ function stopMusic() {
 }
 
 
+
+/* =========================================================
+   HOW TO PLAY - TUTORIAL NAVIGATION
+   ========================================================= */
+
+const TUTORIAL_STORAGE_KEY = 'dotmanGunslingerTutorialSeen';
+
+function openTutorial() {
+  showScreen('howToPlayScreen');
+}
+
+function closeTutorial() {
+  try {
+    localStorage.setItem(TUTORIAL_STORAGE_KEY, 'true');
+  } catch (error) {
+    console.warn('Could not save tutorial preference:', error);
+  }
+
+  showScreen('homeScreen');
+}
+
+function initializeTutorial() {
+  let tutorialSeen = false;
+
+  try {
+    tutorialSeen =
+      localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true';
+  } catch (error) {
+    console.warn('Could not read tutorial preference:', error);
+  }
+
+  if (tutorialSeen) {
+    showScreen('homeScreen');
+  } else {
+    openTutorial();
+  }
+}
+
 /* =========================================================
    EVENT LISTENERS
    ========================================================= */
 
 function setupEvents() {
   document.querySelectorAll('[data-mode]').forEach(button => {
-    button.addEventListener('click', () => startMatch(button.dataset.mode));
+  button.addEventListener('click', () => {
+    const mode = button.dataset.mode;
+
+    if (mode === 'ghost') {
+      $('ghostBriefing').hidden = false;
+      return;
+    }
+
+    startMatch(mode);
   });
+});
+
+$('cancelGhostRun').addEventListener('click', () => {
+  $('ghostBriefing').hidden = true;
+});
+
+$('startGhostRun').addEventListener('click', () => {
+  $('ghostBriefing').hidden = true;
+  startMatch('ghost');
+});
 
   document.querySelectorAll('[data-board]').forEach(button => {
     button.addEventListener('click', () => renderLeaderboard(button.dataset.board));
@@ -1631,6 +2721,13 @@ function setupEvents() {
   $('closeShop').addEventListener('click', closeShop);
 
   $('profileButton').addEventListener('click', openProfile);
+  document.addEventListener('click', event => {
+  if (event.target.id === 'saveUsernameButton') {
+    saveUsername();
+  }
+});
+  $('howToPlayButton').addEventListener('click', openTutorial);
+$('tutorialBackButton').addEventListener('click', closeTutorial);
   $('closeProfile').addEventListener('click', closeProfile);
 
   $('potionButton').addEventListener('click', usePotion);
@@ -1655,7 +2752,46 @@ function setupEvents() {
    INITIALIZE
    ========================================================= */
 
+
+function initializeTutorial() {
+  let tutorialSeen = false;
+
+  try {
+    tutorialSeen =
+      localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true';
+  } catch (error) {
+    console.warn('Could not read tutorial preference:', error);
+  }
+
+  const splash = document.getElementById('splashScreen');
+  const playButton = document.getElementById('splashPlayButton');
+
+  if (!splash || !playButton) {
+    if (tutorialSeen) {
+      showScreen('homeScreen');
+    } else {
+      openTutorial();
+    }
+    return;
+  }
+
+  playButton.addEventListener('click', () => {
+    splash.classList.add('splash-hidden');
+
+    setTimeout(() => {
+      if (tutorialSeen) {
+        showScreen('homeScreen');
+      } else {
+        openTutorial();
+      }
+    }, 700);
+  });
+}
+
+
 setupEvents();
 updateHome();
 updateProfileScreen();
-showScreen('homeScreen');
+initializeTutorial();
+initializeCloudProfile();
+}

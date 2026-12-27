@@ -1414,3 +1414,407 @@ footer span {
     line-height: 1.4;
   }
 }
+
+/* =================================
+   DOTMAN GUNSLINGER - HOW TO PLAY
+================================= */
+
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tutorial-screen {
+  max-width: 850px;
+  margin: 0 auto;
+}
+
+.tutorial-header {
+  text-align: center;
+  padding: 25px 10px 30px;
+}
+
+.tutorial-header h1 {
+  font: 900 48px/.95 'Barlow Condensed', sans-serif;
+  margin: 12px 0;
+}
+
+.tutorial-header h1 em {
+  color: var(--gold);
+  font-style: normal;
+}
+
+.tutorial-header p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.tutorial-content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tutorial-card {
+  position: relative;
+  padding: 20px;
+  background: linear-gradient(145deg, #17263b, #101827);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.tutorial-number {
+  display: inline-block;
+  color: var(--gold);
+  font: 900 27px 'Barlow Condensed', sans-serif;
+  margin-bottom: 9px;
+}
+
+.tutorial-card h2 {
+  font: 800 20px 'Barlow Condensed', sans-serif;
+  letter-spacing: .7px;
+  margin: 0 0 10px;
+  color: var(--cyan);
+}
+
+.tutorial-card p,
+.tutorial-card li {
+  color: #b8c5d6;
+  font-size: 11px;
+  line-height: 1.8;
+}
+
+.tutorial-card p {
+  margin: 0;
+}
+
+.tutorial-card ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.tutorial-card li {
+  margin-bottom: 5px;
+}
+
+.tutorial-card li b {
+  color: var(--text);
+}
+
+.tutorial-highlight {
+  margin-top: 15px;
+  padding: 10px;
+  border: 1px solid #59d9ee55;
+  border-radius: 7px;
+  background: #59d9ee0d;
+  color: var(--cyan);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .7px;
+  line-height: 1.5;
+}
+
+.tutorial-footer {
+  display: flex;
+  justify-content: center;
+  padding: 25px 0 10px;
+}
+
+.tutorial-footer button {
+  min-width: 180px;
+}
+
+@media (max-width: 600px) {
+  .tutorial-header {
+    padding: 15px 5px 22px;
+  }
+
+  .tutorial-header h1 {
+    font-size: 39px;
+  }
+
+  .tutorial-content {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .tutorial-card {
+    padding: 16px;
+  }
+
+  .tutorial-card p,
+  .tutorial-card li {
+    font-size: 11px;
+  }
+
+  .home-actions {
+    flex-direction: column;
+  }
+
+  .home-actions button {
+    width: 100%;
+  }
+}
+
+
+/* =================================
+   DOTMAN GUNSLINGER CINEMATIC SPLASH
+================================= */
+
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  background: #090b12;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .7s ease, visibility .7s ease;
+}
+
+.splash-screen.splash-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.splash-artwork {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+
+.splash-play-button {
+  position: absolute;
+  left: 50%;
+  top: 91%;
+  transform: translate(-50%, -50%);
+  width: 180px;
+  height: 54px;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  z-index: 2;
+}
+
+.splash-play-button:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 5px;
+}
+
+@media (max-width: 600px) {
+  .splash-artwork {
+    object-fit: contain;
+  }
+
+  .splash-play-button {
+    top: 91%;
+    width: 42%;
+    height: 7%;
+  }
+}
+/* GHOST GAUNTLET COUNTDOWN */
+
+.ghost-countdown {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 9, 18, 0.94);
+  backdrop-filter: blur(8px);
+  text-align: center;
+}
+
+.ghost-countdown.active {
+  display: flex;
+}
+
+.ghost-countdown-content {
+  width: min(420px, 100%);
+  padding: 35px 20px;
+  border: 1px solid var(--gold);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #17263b, #090d18);
+  box-shadow: 0 0 45px #f4bd5b22;
+}
+
+.ghost-countdown-eyebrow {
+  color: var(--cyan);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 3px;
+}
+
+#ghostCountdownNumber {
+  margin: 15px 0 5px;
+  color: var(--gold);
+  font: 900 100px/.9 'Barlow Condensed', sans-serif;
+  text-shadow: 0 0 30px #f4bd5b55;
+}
+
+#ghostCountdownMessage {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+#ghostCountdownOpponent {
+  margin-top: 18px;
+  color: var(--muted);
+  font: 700 22px 'Barlow Condensed', sans-serif;
+  letter-spacing: 1px;
+}
+/* GHOST GAUNTLET BRIEFING */
+
+.ghost-briefing {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(4, 8, 16, .94);
+  backdrop-filter: blur(9px);
+  overflow-y: auto;
+}
+
+.ghost-briefing[hidden] {
+  display: none;
+}
+
+.ghost-briefing-panel {
+  width: min(540px, 100%);
+  padding: 25px;
+  border: 1px solid var(--gold);
+  border-radius: 13px;
+  background: linear-gradient(145deg, #192a42, #0c1422);
+  box-shadow: 0 0 45px #f4bd5b18;
+}
+
+.ghost-briefing-panel h2 {
+  margin: 8px 0;
+  font: 900 38px 'Barlow Condensed', sans-serif;
+}
+
+.ghost-briefing-panel h2 em {
+  color: var(--gold);
+  font-style: normal;
+}
+
+.ghost-briefing-intro {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.ghost-briefing-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 20px 0;
+}
+
+.ghost-briefing-stats > div {
+  padding: 12px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0d1828;
+  text-align: center;
+}
+
+.ghost-briefing-stats strong,
+.ghost-briefing-stats span {
+  display: block;
+}
+
+.ghost-briefing-stats strong {
+  color: var(--gold);
+  font: 900 27px 'Barlow Condensed', sans-serif;
+}
+
+.ghost-briefing-stats span {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.ghost-briefing-rules {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0d1726;
+}
+
+.ghost-briefing-rules h3 {
+  margin: 0 0 12px;
+  color: var(--cyan);
+  font: 800 15px 'Barlow Condensed', sans-serif;
+}
+
+.ghost-briefing-rules ul {
+  margin: 0;
+  padding-left: 17px;
+}
+
+.ghost-briefing-rules li {
+  margin-bottom: 9px;
+  color: #c1ccdc;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.ghost-briefing-rules li:last-child {
+  margin-bottom: 0;
+}
+
+.ghost-briefing-warning {
+  margin-top: 14px;
+  padding: 11px;
+  border: 1px solid #ff657b55;
+  border-radius: 7px;
+  background: #ff657b0b;
+  color: var(--red);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.ghost-briefing-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+@media (max-width: 500px) {
+  .ghost-briefing-panel {
+    padding: 18px;
+  }
+
+  .ghost-briefing-panel h2 {
+    font-size: 32px;
+  }
+
+  .ghost-briefing-stats strong {
+    font-size: 23px;
+  }
+}
+
+

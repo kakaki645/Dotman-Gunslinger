@@ -10,6 +10,72 @@
 </head>
 
 <body>
+
+
+<div id="splashScreen" class="splash-screen">
+  <img
+    src="assets/dotman-splash.png"
+    alt="Dotman Gunslinger"
+    class="splash-artwork"
+  >
+
+  <button id="splashPlayButton" class="splash-play-button">
+    PLAY
+  </button>
+</div>
+
+
+
+<div id="ghostBriefing" class="ghost-briefing" hidden>
+  <div class="ghost-briefing-panel">
+    <div class="eyebrow">DOTMAN GUNSLINGER</div>
+    <h2>THE GHOST <em>GAUNTLET</em></h2>
+    <p class="ghost-briefing-intro">
+      Eleven opponents. One run. How far can you survive?
+    </p>
+
+    <div class="ghost-briefing-stats">
+      <div>
+        <strong>11</strong>
+        <span>OPPONENTS</span>
+      </div>
+      <div>
+        <strong>200</strong>
+        <span>STARTING HP</span>
+      </div>
+      <div>
+        <strong>10</strong>
+        <span>POINTS PER WIN</span>
+      </div>
+    </div>
+
+    <div class="ghost-briefing-rules">
+      <h3>KNOW WHAT YOU ARE ENTERING</h3>
+      <ul>
+        <li>Defeat all 11 opponents in the fixed roster order.</li>
+        <li>Your remaining HP carries forward. Each new battle adds 100 HP, up to a maximum of 200.</li>
+        <li>You can use one healing potion per opponent if you have one available.</li>
+        <li>Every defeated opponent earns 10 points.</li>
+        <li>Losing ends your run, but you keep the points earned from victories.</li>
+        <li>Clear all 11 opponents to earn 110 points and 50 bonus XP.</li>
+      </ul>
+    </div>
+
+    <div class="ghost-briefing-warning">
+      THERE ARE NO REMATCHES MID-RUN. A DEFEAT ENDS THE GAUNTLET.
+    </div>
+
+    <div class="ghost-briefing-actions">
+      <button id="cancelGhostRun" class="secondary-button">
+        CANCEL
+      </button>
+      <button id="startGhostRun" class="primary-button">
+        START GAUNTLET
+      </button>
+    </div>
+  </div>
+</div>
+
   <div class="app-shell">
 
     <header class="topbar">
@@ -63,8 +129,9 @@
         </div>
 
         <div class="home-actions">
-          <button id="profileButton" class="primary-button">MY PROFILE</button>
-        </div>
+  <button id="howToPlayButton" class="secondary-button">HOW TO PLAY</button>
+  <button id="profileButton" class="primary-button">MY PROFILE</button>
+</div>
 
         <div class="home-bottom">
 
@@ -112,9 +179,106 @@
       </section>
 
 
+      <!-- HOW TO PLAY -->
+<section id="howToPlayScreen" class="screen tutorial-screen">
+
+  <div class="tutorial-header">
+    <div class="eyebrow">DOTMAN GUNSLINGER</div>
+    <h1>HOW TO <em>PLAY</em></h1>
+    <p>Everything you need to know before entering the arena.</p>
+  </div>
+
+  <div class="tutorial-content">
+
+    <article class="tutorial-card">
+      <span class="tutorial-number">01</span>
+      <h2>THE OBJECTIVE</h2>
+      <p>
+        Dotman Gunslinger is a turn-based shooting card game.
+        Your goal is to reduce your opponent's HP to zero
+        before they defeat you.
+      </p>
+      <div class="tutorial-highlight">STARTING HP: 200</div>
+    </article>
+
+    <article class="tutorial-card">
+      <span class="tutorial-number">02</span>
+      <h2>YOUR TURN</h2>
+      <p>
+        Players take turns choosing cards to attack,
+        defend themselves or use special abilities.
+        You have 10 seconds to make your move.
+      </p>
+      <div class="tutorial-highlight">3 RANDOM CARDS PER TURN</div>
+    </article>
+
+    <article class="tutorial-card">
+      <span class="tutorial-number">03</span>
+      <h2>UNDERSTANDING POWER</h2>
+      <p>
+        Every card costs power. You begin with 5 available
+        power. Unused power can carry over according to
+        the game rules. Addon cards can increase your
+        next round's available power.
+      </p>
+      <div class="tutorial-highlight">STARTING POWER: 5 · MAXIMUM: 7</div>
+    </article>
+
+    <article class="tutorial-card">
+      <span class="tutorial-number">04</span>
+      <h2>KNOW YOUR CARDS</h2>
+      <ul>
+        <li><b>Attack:</b> Damage your opponent.</li>
+        <li><b>Shield:</b> Reduce incoming damage.</li>
+        <li><b>Heal:</b> Restore your HP.</li>
+        <li><b>Buff:</b> Increase your attack strength.</li>
+        <li><b>Debuff:</b> Weaken your opponent.</li>
+        <li><b>Evade:</b> Avoid an incoming attack.</li>
+        <li><b>Addon:</b> Increase your next round's power limit.</li>
+      </ul>
+    </article>
+
+    <article class="tutorial-card">
+      <span class="tutorial-number">05</span>
+      <h2>GAME MODES</h2>
+      <ul>
+        <li><b>Player vs Player:</b> Battle another player.</li>
+        <li><b>Player vs Computer:</b> Practice against the computer.</li>
+        <li><b>Ghost Run:</b> Fight through successive opponents and face the final boss.</li>
+      </ul>
+    </article>
+
+    <article class="tutorial-card">
+      <span class="tutorial-number">06</span>
+      <h2>SHOP AND PROGRESSION</h2>
+      <p>
+        Earn points by playing. Use them to purchase cards
+        and unlock characters. Purchased permanent items
+        remain yours.
+      </p>
+      <div class="tutorial-highlight">PLAY SMART. EARN POINTS. GET STRONGER.</div>
+    </article>
+
+  </div>
+
+  <div class="tutorial-footer">
+    <button id="tutorialBackButton" class="secondary-button">
+      BACK TO MENU
+    </button>
+  </div>
+
+</section>
+<!-- END HOW TO PLAY -->
       <!-- BATTLE -->
       <section id="battleScreen" class="screen">
-
+<div id="ghostCountdown" class="ghost-countdown">
+  <div class="ghost-countdown-content">
+    <div class="ghost-countdown-eyebrow">GHOST GAUNTLET</div>
+    <h2 id="ghostCountdownNumber">3</h2>
+    <p id="ghostCountdownMessage">NEXT OPPONENT INCOMING</p>
+    <div id="ghostCountdownOpponent"></div>
+  </div>
+</div>
         <div class="battle-heading">
           <button id="leaveBattle" class="back-button">← MENU</button>
 
@@ -128,6 +292,7 @@
           </div>
         </div>
 
+       
 
         <div class="arena">
 
@@ -139,7 +304,7 @@
             </div>
 
             <div class="fighter-art">
-              <img id="opponentArt" src="assets/player2.webp" alt="Opponent character">
+              <img id="opponentArt" src="assets/sixshot.png" alt="Sixshot">
               <div class="art-fallback">◉</div>
             </div>
 
@@ -181,7 +346,7 @@
             </div>
 
             <div class="fighter-art">
-              <img id="playerArt" src="assets/player1.webp" alt="Player character">
+              <img id="playerArt" src="assets/the-rookie.png" alt="The Rookie">
               <div class="art-fallback">◉</div>
             </div>
 
@@ -296,6 +461,22 @@
         </p>
 
         <div id="shopGrid" class="shop-grid"></div>
+<div class="shop-section-divider"></div>
+
+<div class="character-shop-heading">
+  <div class="eyebrow">BUILD YOUR ROSTER</div>
+  <h2>CHARACTER SHOP</h2>
+  <p>
+    Unlock new gunslingers. Each character comes with permanent card unlocks
+    and a unique passive ability.
+  </p>
+</div>
+
+<div class="character-shop-balance">
+  YOUR POINTS: <b id="characterShopPoints">100</b>
+</div>
+
+<div id="characterShopGrid" class="shop-grid character-shop-grid"></div>
 
       </section>
 
@@ -380,7 +561,31 @@
 
         </div>
 
+<div class="profile-section">
+  <div class="section-heading">
+    <span>MY CHARACTERS</span>
+    <b id="characterCount">2</b>
+  </div>
 
+  <button id="openCharactersButton" class="primary-button">
+    UNLOCKED CHARACTERS
+  </button>
+
+  <div id="characterBrowser" class="character-browser" hidden>
+
+    <div class="character-browser-header">
+      <h3>YOUR CHARACTERS</h3>
+      <button id="closeCharactersButton" class="secondary-button">
+        CLOSE
+      </button>
+    </div>
+
+    <div id="myCharactersGrid" class="collection-grid character-selector-grid"></div>
+
+    <div id="characterDetailsPanel" hidden></div>
+
+  </div>
+</div>
         <div class="profile-section">
           <div class="section-heading">
             <span>MY CARD COLLECTION</span>
