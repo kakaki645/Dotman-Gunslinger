@@ -100,7 +100,7 @@ const BROWSER_ID_KEY = 'dotmanBrowserId';
 let browserId = localStorage.getItem(BROWSER_ID_KEY);
 
 if (!browserId) {
-  browserId = crypto.randomUUID();
+  browserId = 'browser-' + Date.now() + '-' + Math.random().toString(36).slice(2);
   localStorage.setItem(BROWSER_ID_KEY, browserId);
 }
 
@@ -2712,23 +2712,6 @@ function closeTutorial() {
   showScreen('homeScreen');
 }
 
-function initializeTutorial() {
-  let tutorialSeen = false;
-
-  try {
-    tutorialSeen =
-      localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true';
-  } catch (error) {
-    console.warn('Could not read tutorial preference:', error);
-  }
-
-  if (tutorialSeen) {
-    showScreen('homeScreen');
-  } else {
-    openTutorial();
-  }
-}
-
 /* =========================================================
    EVENT LISTENERS
    ========================================================= */
@@ -2799,6 +2782,7 @@ $('tutorialBackButton').addEventListener('click', closeTutorial);
    ========================================================= */
 
 
+
 function initializeTutorial() {
   let tutorialSeen = false;
 
@@ -2833,6 +2817,7 @@ function initializeTutorial() {
     }, 700);
   });
 }
+
 
 
 setupEvents();
