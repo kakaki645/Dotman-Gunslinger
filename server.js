@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
+const engine = require('./match-engine');
 
 const root = path.join(__dirname, 'web');
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -248,6 +249,243 @@ async function requireSession(req, res) {
   return result;
 }
 
+
+/* =========================================================
+   SERVER-SIDE MATCHES (Player vs Computer and Ghost Gauntlet)
+   The browser sends actions; the server plays the game,
+   runs the computer's turns and decides every reward.
+   ========================================================= */
+
+const MATCH_IDLE_MS = 30 * 60 * 1000;
+const matches = new Map();        // matchId -> { m, playerId, queue }
+const matchByPlayer = new Map();  // playerId -> matchId
+
+setInterval(() => {
+  const cutoff = Date.now() - MATCH_IDLE_MS;
+  for (const [id, entry] of matches) {
+    if (entry.m.lastActionAt < cutoff) {
+      matches.delete(id);
+      if (matchByPlayer.get(entry.playerId) === id) {
+        matchByPlayer.delete(entry.playerId);
+      }
+    }
+  }
+}, 5 * 60 * 1000).unref();
+
+function dropMatch(entry) {
+  matches.delete(entry.m.id);
+  if (matchByPlayer.get(entry.playerId) === entry.m.id) {
+    matchByPlayer.delete(entry.playerId);
+  }
+}
+
+// Saves the finished match to the player's record. The balance is changed
+// only if nobody else changed it in the meantime (retries a few times).
+async function finalizeMatch(entry, playerId) {
+  const m = entry.m;
+  if (m.finalized) return m.summary;
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: row, error } = await supabase
+      .from('players')
+      .select('*')
+      .eq('id', playerId)
+      .single();
+
+    if (error) throw error;
+
+    const outcome = engine.computeOutcome(m, row);
+
+    const { data, error: updateError } = await supabase
+      .from('players')
+      .update(outcome.update)
+      .eq('id', playerId)
+      .eq('points', row.points)
+      .select('id');
+
+    if (updateError) throw updateError;
+
+    if (data && data.length) {
+      m.finalized = true;
+      m.summary = outcome.summary;
+      return m.summary;
+    }
+  }
+
+  throw new Error('Could not save match result. Try again.');
+}
+
+async function handleMatchRoute(req, res, pathname) {
+  const body = await readJsonBody(req);
+  const token = cookieValue(req, SESSION_COOKIE);
+
+  if (pathname === '/api/match/start') {
+    const auth = await requireSession(req, res);
+    if (!auth) return;
+
+    if (!['pvc', 'ghost'].includes(body.mode)) {
+      return json(res, 400, { success: false, message: 'Invalid mode.' });
+    }
+
+    const previous = matches.get(matchByPlayer.get(auth.player.id));
+    if (previous) dropMatch(previous);
+
+    const m = engine.createMatch(body.mode, auth.player);
+    const entry = {
+      m,
+      playerId: auth.player.id,
+      tokenHash: hashToken(token),
+      queue: Promise.resolve()
+    };
+
+    matches.set(m.id, entry);
+    matchByPlayer.set(auth.player.id, m.id);
+
+    return json(res, 200, {
+      success: true,
+      matchId: m.id,
+      frames: [engine.takeFrame(m)]
+    });
+  }
+
+  const entry = matches.get(String(body.matchId || ''));
+
+  if (!entry) {
+    return json(res, 404, {
+      success: false,
+      expired: true,
+      message: 'This match has ended or expired.'
+    });
+  }
+
+  // The login was fully checked when the match started, and is checked
+  // again before any reward is saved. Between those moments an action only
+  // has to come from the same login cookie that started the match, which
+  // needs no database call (so cards respond quickly).
+  if (!token || hashToken(token) !== entry.tokenHash) {
+    return json(res, 401, {
+      success: false,
+      message: 'Guest session required.'
+    });
+  }
+
+  // One action at a time per match.
+  const run = entry.queue.then(() => runMatchAction(entry, pathname, body, token));
+  entry.queue = run.catch(() => {});
+
+  const out = await run;
+  return json(res, out.status, out.payload);
+}
+
+async function runMatchAction(entry, pathname, body, token) {
+  const m = entry.m;
+  const frames = [];
+
+  try {
+    m.lastActionAt = Date.now();
+
+    if (m.finalized) {
+      return {
+        status: 200,
+        payload: {
+          success: true,
+          frames: [engine.takeFrame(m)],
+          result: m.summary
+        }
+      };
+    }
+
+    // A missed 10-second turn ends automatically.
+    engine.settleTimeout(m, frames);
+
+    // If the turn already timed out, the player's late action is dropped.
+    const playing =
+      m.phase === 'playing' && !m.over && frames.length === 0;
+
+    switch (pathname) {
+      case '/api/match/state':
+        break;
+
+      case '/api/match/ready':
+        engine.actionReady(m);
+        break;
+
+      case '/api/match/play':
+        if (playing) engine.actionPlay(m, body.index, body.id);
+        break;
+
+      case '/api/match/end-turn':
+        if (playing) engine.actionEndTurn(m, frames);
+        break;
+
+      case '/api/match/potion':
+        if (playing) engine.actionPotion(m);
+        break;
+
+      case '/api/match/pause':
+        engine.actionPause(m);
+        break;
+
+      case '/api/match/resume': {
+        const { data: fresh, error } = await supabase
+          .from('players')
+          .select('*')
+          .eq('id', entry.playerId)
+          .single();
+        if (error) throw error;
+        engine.actionResume(m, fresh);
+        break;
+      }
+
+      case '/api/match/next-ghost':
+        if (m.phase === 'stage_cleared') engine.actionNextGhost(m, frames);
+        break;
+
+      default:
+        return {
+          status: 404,
+          payload: { success: false, message: 'Unknown match action.' }
+        };
+    }
+
+    // The action's own events (for example the card the player just played).
+    const own = engine.takeFrame(m);
+    own.own = true;
+    frames.push(own);
+
+    const payload = { success: true, frames };
+
+    if (m.phase === 'finished') {
+      // Full login check before anything is written to the database.
+      const live = await getSessionPlayer(token);
+
+      if (!live || live.player.id !== entry.playerId) {
+        const error = new Error('Guest session expired. Reload to continue.');
+        error.userFacing = true;
+        throw error;
+      }
+
+      payload.result = await finalizeMatch(entry, entry.playerId);
+      setTimeout(() => dropMatch(entry), 60 * 1000).unref();
+    }
+
+    return { status: 200, payload };
+
+  } catch (error) {
+    if (error.userFacing) {
+      return {
+        status: 400,
+        payload: {
+          success: false,
+          message: error.message,
+          frames: [engine.takeFrame(m)]
+        }
+      };
+    }
+    throw error;
+  }
+}
+
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -405,6 +643,10 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname.startsWith('/api/match/') && req.method === 'POST') {
+      return await handleMatchRoute(req, res, pathname);
+    }
+
     // Positive point rewards are disabled until match results
     // are verified server-side.
     // Negative deltas can only reduce the authenticated player's balance.
@@ -523,6 +765,22 @@ const server = http.createServer(async (req, res) => {
           item => item.character_id
         ),
         cards: cards || []
+      });
+    }
+
+    // The browser uses the same rules file to preview your own moves instantly.
+    if (pathname === '/match-engine.js') {
+      return fs.readFile(path.join(__dirname, 'match-engine.js'), (err, data) => {
+        if (err) {
+          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          return res.end('Not found');
+        }
+
+        res.writeHead(200, {
+          'Content-Type': 'text/javascript; charset=utf-8',
+          'Cache-Control': 'no-store'
+        });
+        res.end(data);
       });
     }
 

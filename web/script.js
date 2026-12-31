@@ -124,7 +124,17 @@ const state = {
   log: [],
   potionUsed: false,
   potionAvailable: false,
-  matchStarted: false
+  matchStarted: false,
+  remote: false,
+  matchId: null,
+  busy: false,
+  playbackToken: 0,
+  gen: 0,
+  chain: Promise.resolve(),
+  queued: 0,
+  pm: null,
+  confirmed: null,
+  lethal: false
 };
 
 let profile = loadProfile();
@@ -884,6 +894,16 @@ function startMatch(mode) {
   startMusic();
   stopTimer();
 
+  if (mode !== 'pvp') {
+    startRemoteMatch(mode);
+    return;
+  }
+
+  state.remote = false;
+  state.matchId = null;
+  state.busy = false;
+  state.playbackToken++;
+
   state.mode = mode;
   state.lastMode = mode;
   state.round = 1;
@@ -1010,11 +1030,11 @@ player.soulHarvestUsed = false;
   }
 }
 
-function startTimer() {
+function startTimer(startSeconds = 10) {
   stopTimer();
 
-  state.seconds = 10;
-  $('timerText').textContent = '10';
+  state.seconds = startSeconds;
+  $('timerText').textContent = String(startSeconds);
 
   state.timer = setInterval(() => {
     if (state.shopOpen || state.matchOver) return;
@@ -1221,6 +1241,11 @@ $('opponentArt').style.display = '';
    ========================================================= */
 
 function playCard(index) {
+  if (state.remote) {
+    remotePlay(index);
+    return;
+  }
+
   const player = activePlayer();
 
   if (player.isAI || state.matchOver) return;
@@ -1672,6 +1697,11 @@ function decrementOwnEffects(player) {
 }
 
 function endTurn() {
+  if (state.remote) {
+    remoteEndTurn();
+    return;
+  }
+
   if (state.matchOver || state.shopOpen) return;
 
   stopTimer();
@@ -1738,6 +1768,11 @@ function checkWinner() {
    ========================================================= */
 
 function usePotion() {
+  if (state.remote) {
+    remotePotion();
+    return;
+  }
+
   if (state.matchOver || !state.potionAvailable || state.potionUsed) {
     toast('No healing potion available.');
     return;
@@ -1773,80 +1808,682 @@ function usePotion() {
    ========================================================= */
 
 async function recordMatch(won, opponentName, pointsDelta, mode) {
-  // Update points immediately. The server will confirm the balance.
-  const previousPoints = profile.points;
-  profile.points += pointsDelta;
-
+  // Local two-player (same device) matches only: they award no points.
+  // Points for Computer and Ghost matches are decided by the server.
   profile.totalMatches++;
 
   if (won) {
     profile.wins++;
-    addXP(mode === 'ghost' ? 30 : 20);
+    addXP(20);
   } else {
     profile.losses++;
     addXP(5);
   }
 
-  if (mode === 'pvp') {
-    profile.pvpRating = Math.max(
-      0,
-      profile.pvpRating + (won ? 25 : -15)
-    );
-  } else {
-    profile.pvcRating = Math.max(
-      0,
-      profile.pvcRating + (won ? 10 : -5)
-    );
-  }
+  profile.pvpRating = Math.max(
+    0,
+    profile.pvpRating + (won ? 25 : -15)
+  );
 
   profile.history.unshift({
     result: won ? 'WIN' : 'LOSS',
     mode: mode.toUpperCase(),
     opponent: opponentName,
-    points: pointsDelta,
+    points: 0,
     date: new Date().toISOString()
   });
 
   profile.history = profile.history.slice(0, 50);
 
   saveProfile();
+  return true;
+}
 
-  // Update the cloud balance without blocking the result screen.
-  void (async () => {
-    try {
-      const response = await fetch('/api/points/adjust', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        credentials: 'same-origin',
-        body: JSON.stringify({ delta: pointsDelta })
-      });
+/* =========================================================
+   SERVER-RUN MATCHES (Player vs Computer and Ghost Gauntlet)
+   The server plays the game and decides the points.
+   This code only sends actions and shows what happened.
+   ========================================================= */
 
-      const result = await response.json();
+const PANELS = ['playerPanel', 'opponentPanel'];
 
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Points update failed');
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function matchRequest(action, extra = {}) {
+  const response = await fetch(`/api/match/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ matchId: state.matchId, ...extra })
+  });
+
+  let data = null;
+
+  try {
+    data = await response.json();
+  } catch {
+    data = { success: false, message: 'Server error.' };
+  }
+
+  data.httpStatus = response.status;
+  return data;
+}
+
+function applySnapshot(snap) {
+  state.players = snap.players.map(p => ({
+    ...p,
+    passiveUsed: false,
+    collection: [],
+    singleInventory: [],
+    wins: 0
+  }));
+
+  state.turn = snap.turn;
+  state.round = snap.round;
+  state.ghostStage = snap.ghostStage;
+  state.ghostWins = snap.ghostWins;
+  state.potionUsed = snap.potionUsed;
+  state.potionAvailable = snap.potionAvailable;
+  state.matchOver = snap.over;
+}
+
+function playEvent(event) {
+  switch (event.type) {
+    case 'log':
+      log(event.message);
+      break;
+
+    case 'card':
+      if (state.players[event.who]) {
+        showCardEmoji(state.players[event.who], event.id);
+        playCardSound();
       }
+      break;
 
-      profile.points = result.points;
-      saveProfile();
+    case 'shot':
+      if (state.players[event.from] && state.players[event.to]) {
+        if (event.grenade) grenadeSound();
+        else gunSound(event.bullets);
 
-      const balance = $('resultBalance');
-      if (balance) {
-        balance.textContent = `${profile.points} points available`;
+        animateBullet(
+          state.players[event.from],
+          state.players[event.to],
+          event.bullets
+        );
       }
+      break;
 
-    } catch (error) {
-      profile.points = previousPoints;
-      saveProfile();
+    case 'damage':
+      floatText(PANELS[event.who], `-${event.amount}`, false);
+      impactEffect(PANELS[event.who]);
+      impactSound();
+      break;
 
-      console.error('Match points update failed:', error);
-      toast('Points could not be saved. Please refresh and check your balance.');
+    case 'heal':
+      if (event.amount > 0) {
+        floatText(PANELS[event.who], `+${event.amount}`, true);
+      }
+      break;
+  }
+}
+
+// Shows what the server returned, one step at a time.
+async function playFrames(frames, token) {
+  for (let i = 0; i < frames.length; i++) {
+    if (token !== state.playbackToken) return false;
+
+    const frame = frames[i];
+    const hasCard = frame.events.some(e => e.type === 'card');
+
+    frame.events.forEach(playEvent);
+    applySnapshot(frame.state);
+    renderBattle();
+
+    // Slow down computer moves so the player can follow them.
+    const computerMove = frame.events.some(
+      e => e.type === 'card' && e.who === 1
+    );
+
+    if (computerMove && i < frames.length - 1) {
+      await sleep(900);
+    } else if (!hasCard && i < frames.length - 1) {
+      await sleep(250);
     }
-  })();
+  }
+
+  return token === state.playbackToken;
+}
+
+/* ---------- action queue ----------
+   Cards are shown instantly (the browser runs the same rules on your own
+   move) and sent to the server one after another. The server's answer is
+   the truth and replaces the preview once nothing else is waiting. */
+
+function enqueueRemote(task) {
+  const gen = state.gen;
+  const token = state.playbackToken;
+
+  state.queued++;
+
+  const run = state.chain
+    .then(async () => {
+      try {
+        if (gen !== state.gen || token !== state.playbackToken) return;
+        await task();
+      } finally {
+        state.queued--;
+      }
+    })
+    .catch(error => console.error('Match action failed:', error));
+
+  state.chain = run;
+  return run;
+}
+
+function canAct() {
+  return (
+    state.remote &&
+    state.matchId &&
+    !state.matchOver &&
+    !state.shopOpen &&
+    !state.busy &&
+    state.players[state.turn] &&
+    !state.players[state.turn].isAI
+  );
+}
+
+// Sends an action. On any failure the screen goes back to the server's
+// version of the match and null is returned.
+async function serverAction(action, extra = {}) {
+  let data;
+
+  try {
+    data = await matchRequest(action, extra);
+  } catch (error) {
+    console.error(`Match ${action} failed:`, error);
+    data = { success: false, message: 'Connection problem. Try again.' };
+  }
+
+  if (!data.success) {
+    await handleFailure(data);
+    return null;
+  }
+
+  return data;
+}
+
+async function handleFailure(data) {
+  const token = state.playbackToken;
+
+  // Anything still waiting in the queue was based on a move that failed.
+  state.gen++;
+  state.pm = null;
+  state.busy = false;
+  state.lethal = false;
+
+  if (data.expired) {
+    toast('This match expired. Returning home.');
+    leaveBattle();
+    return;
+  }
+
+  toast(data.message || 'Something went wrong. Try again.');
+
+  // Put the last server-confirmed state on screen right away, so the
+  // preview never stays visible even if the recovery request also fails.
+  if (state.confirmed) {
+    applySnapshot(state.confirmed);
+    renderBattle();
+  }
+
+  let sync = null;
+
+  if (Array.isArray(data.frames) && data.frames.length) {
+    sync = data;
+  } else {
+    try {
+      const response = await matchRequest('state');
+      if (response.success) sync = response;
+    } catch (error) {
+      console.error('Could not reload the match:', error);
+    }
+  }
+
+  if (token !== state.playbackToken) return;
+
+  if (sync) {
+    const last = sync.frames[sync.frames.length - 1].state;
+    state.confirmed = last;
+    applySnapshot(last);
+    renderBattle();
+    await afterRemoteState(sync);
+  }
+}
+
+async function afterRemoteState(data) {
+  const last = data.frames[data.frames.length - 1].state;
+  state.confirmed = last;
+
+  if (data.result) {
+    await sleep(700);
+    await showRemoteResult(data.result);
+    return;
+  }
+
+  if (last.phase === 'stage_cleared') {
+    await sleep(700);
+    startRemoteGhostCountdown(last.ghostStage + 1);
+    return;
+  }
+
+  if (!last.over && !state.shopOpen && !state.players[last.turn].isAI) {
+    startTimer(Math.max(1, last.secondsLeft || 10));
+
+    // Tell the server the player's 10 seconds start now.
+    enqueueRemote(async () => {
+      try { await matchRequest('ready'); } catch {}
+    });
+  }
+}
+
+// Shows the preview of the player's own move on screen.
+function showPreview() {
+  applySnapshot(DotmanEngine.snapshot(state.pm));
+  state.matchOver = false;
+  renderBattle();
+}
+
+// Plays a server action in full (the computer's turn, the next ghost...).
+async function fullAction(action, extra = {}) {
+  const token = state.playbackToken;
+
+  state.busy = true;
+  stopTimer();
+
+  const data = await serverAction(action, extra);
+
+  if (!data || token !== state.playbackToken) return;
+
+  state.pm = null;
+
+  const completed = await playFrames(data.frames, token);
+  if (!completed) return;
+
+  state.busy = false;
+  await afterRemoteState(data);
+}
+
+// Reconciles the preview with the server's answer to a card or potion.
+async function confirmMove(action, extra) {
+  const token = state.playbackToken;
+  const data = await serverAction(action, extra);
+
+  if (!data || token !== state.playbackToken) return false;
+
+  const other = data.frames.filter(frame => !frame.own);
+
+  if (other.length) {
+    // The server's turn timer ran out first, so it did something else.
+    state.gen++;
+    state.pm = null;
+    state.lethal = false;
+    state.busy = true;
+    stopTimer();
+
+    const completed = await playFrames(data.frames, token);
+    if (!completed) return false;
+
+    state.busy = false;
+    await afterRemoteState(data);
+    return false;
+  }
+
+  const last = data.frames[data.frames.length - 1].state;
+  state.confirmed = last;
+
+  // Nothing else waiting: the server's version replaces the preview.
+  if (state.queued <= 1) {
+    state.pm = null;
+    state.lethal = false;
+    state.busy = false;
+    applySnapshot(last);
+    renderBattle();
+  }
+
+  if (data.result || last.phase === 'stage_cleared') {
+    state.busy = true;
+    stopTimer();
+    state.pm = null;
+    state.lethal = false;
+    await afterRemoteState(data);
+  }
 
   return true;
+}
+
+async function startRemoteMatch(mode) {
+  state.mode = mode;
+  state.lastMode = mode;
+  state.remote = true;
+  state.matchId = null;
+  state.busy = true;
+  state.matchOver = false;
+  state.matchStarted = true;
+  state.shopOpen = false;
+  state.log = [];
+  state.playbackToken++;
+  state.gen++;
+  state.chain = Promise.resolve();
+  state.queued = 0;
+  state.pm = null;
+  state.lethal = false;
+
+  const token = state.playbackToken;
+
+  try {
+    const response = await fetch('/api/match/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ mode })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.message || 'Could not start the match.');
+    }
+
+    if (token !== state.playbackToken) return;
+
+    state.matchId = data.matchId;
+
+    const first = data.frames[0].state;
+    state.confirmed = first;
+    applySnapshot(first);
+
+    const equipped = CHARACTER_DETAILS[first.players[0].characterId]
+      ? first.players[0].characterId
+      : 'the_rookie';
+
+    $('modeLabel').textContent =
+      mode === 'pvc' ? 'PLAYER VS COMPUTER' : 'GHOST RUN';
+    $('matchTitle').textContent =
+      mode === 'ghost' ? 'GHOST GAUNTLET' : 'THE DUEL';
+    $('opponentLabel').textContent =
+      mode === 'ghost' ? 'GHOST OPPONENT' : 'COMPUTER';
+
+    $('playerName').textContent = profile.username;
+    $('playerArt').src = `assets/${CHARACTER_DETAILS[equipped].image}`;
+    $('playerArt').style.display = '';
+    $('battleLog').textContent = 'The duel is ready. Choose your first card.';
+
+    showScreen('battleScreen');
+
+    data.frames[0].events.forEach(playEvent);
+    renderBattle();
+
+    state.busy = false;
+    startTimer(10);
+
+    enqueueRemote(async () => {
+      try { await matchRequest('ready'); } catch {}
+    });
+
+  } catch (error) {
+    console.error('Could not start match:', error);
+    state.busy = false;
+    state.remote = false;
+    toast(
+      error.message === 'Failed to fetch'
+        ? 'Could not reach the server.'
+        : error.message
+    );
+  }
+}
+
+function remotePlay(index) {
+  if (!canAct()) return;
+
+  if (!state.pm) {
+    state.pm = DotmanEngine.fromSnapshot(state.confirmed);
+  }
+
+  const player = state.pm.players[state.pm.turn];
+  const id = player.hand[index];
+  const card = DotmanEngine.CARD_DEFS[id];
+
+  if (!card) return;
+
+  if (player.power < card.cost) {
+    toast('Not enough power.');
+    return;
+  }
+
+  let events;
+
+  try {
+    events = DotmanEngine.previewPlay(state.pm, index);
+  } catch (error) {
+    toast(error.message);
+    return;
+  }
+
+  // Everything (card, bullets, damage) shows right now, like a local game.
+  events.forEach(playEvent);
+  showPreview();
+
+  if (state.pm.over) {
+    // A knockout: wait for the server to confirm before showing the result.
+    state.lethal = true;
+    state.busy = true;
+    stopTimer();
+  }
+
+  enqueueRemote(() => confirmMove('play', { index, id }));
+}
+
+function remoteEndTurn() {
+  if (!canAct()) return;
+
+  state.busy = true;
+  stopTimer();
+
+  enqueueRemote(() => fullAction('end-turn'));
+}
+
+function remotePotion() {
+  if (!canAct()) return;
+
+  if (!state.potionAvailable || state.potionUsed) {
+    toast('No healing potion available.');
+    return;
+  }
+
+  if (state.players[0].hp >= state.players[0].maxHp) {
+    toast('Your HP is already full.');
+    return;
+  }
+
+  if (!state.pm) {
+    state.pm = DotmanEngine.fromSnapshot(state.confirmed);
+  }
+
+  let events;
+
+  try {
+    events = DotmanEngine.previewPotion(state.pm);
+  } catch (error) {
+    toast(error.message);
+    return;
+  }
+
+  events.forEach(playEvent);
+  showPreview();
+
+  enqueueRemote(async () => {
+    const confirmed = await confirmMove('potion', {});
+
+    // The potion is only used up once the server has accepted it.
+    if (confirmed) {
+      profile.potions = Math.max(0, profile.potions - 1);
+      updateHome();
+    }
+  });
+}
+
+function remotePause() {
+  enqueueRemote(async () => {
+    try { await matchRequest('pause'); } catch {}
+  });
+}
+
+function remoteResume() {
+  enqueueRemote(async () => {
+    const token = state.playbackToken;
+    const data = await serverAction('resume');
+
+    if (!data || token !== state.playbackToken) return;
+
+    const other = data.frames.filter(frame => !frame.own);
+    const last = data.frames[data.frames.length - 1].state;
+
+    if (other.length) {
+      state.gen++;
+      state.pm = null;
+      state.busy = true;
+
+      const completed = await playFrames(data.frames, token);
+      if (!completed) return;
+
+      state.busy = false;
+    } else if (state.queued <= 1) {
+      state.pm = null;
+      applySnapshot(last);
+      renderBattle();
+    }
+
+    await afterRemoteState(data);
+  });
+}
+
+function startRemoteGhostCountdown(nextStage) {
+  const overlay = $('ghostCountdown');
+  const number = $('ghostCountdownNumber');
+  const message = $('ghostCountdownMessage');
+  const nextGhost = GHOST_ROSTER[nextStage - 1];
+  const token = state.playbackToken;
+
+  if (!nextGhost) return;
+
+  overlay.classList.add('active');
+  $('ghostCountdownOpponent').textContent = nextGhost.name;
+
+  const steps = [
+    'NEXT OPPONENT INCOMING',
+    'GET READY',
+    'PREPARE FOR BATTLE'
+  ];
+
+  let count = 3;
+
+  const tick = async () => {
+    if (token !== state.playbackToken) {
+      overlay.classList.remove('active');
+      return;
+    }
+
+    number.textContent = count;
+    message.textContent = steps[3 - count];
+
+    if (count > 1) {
+      count--;
+      setTimeout(tick, 1000);
+      return;
+    }
+
+    number.textContent = 'GO';
+    message.textContent = 'NEXT OPPONENT ENTERS';
+
+    await sleep(500);
+
+    overlay.classList.remove('active');
+
+    state.matchOver = false;
+    enqueueRemote(() => fullAction('next-ghost'));
+  };
+
+  tick();
+}
+
+async function showRemoteResult(result) {
+  state.matchOver = true;
+  stopTimer();
+
+  // Apply the numbers the server saved.
+  profile.points = result.points;
+  profile.level = result.level;
+  profile.xp = result.xp;
+  profile.wins = result.wins;
+  profile.losses = result.losses;
+  profile.totalMatches = result.totalMatches;
+  profile.pvcRating = result.pvcRating;
+  profile.potions = result.potions;
+  profile.singleUse = result.singleUse;
+
+  const ghost = state.mode === 'ghost';
+
+  profile.history.unshift({
+    result: result.won ? 'WIN' : 'LOSS',
+    mode: ghost ? 'GHOST RUN' : 'PVC',
+    opponent: ghost ? `Ghost ${result.ghostStage}` : 'COMPUTER',
+    points: result.delta,
+    date: new Date().toISOString()
+  });
+
+  profile.history = profile.history.slice(0, 50);
+
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+  } catch (error) {
+    console.warn('Could not save profile locally:', error);
+  }
+
+  updateHome();
+  updateProfileScreen();
+
+  if (ghost) {
+    const defeated = result.ghostWins;
+    const plural = defeated === 1 ? '' : 's';
+
+    $('ghostResultTitle').textContent =
+      result.cleared ? 'GAUNTLET CLEARED' : 'DEFEATED';
+
+    $('ghostResultMessage').textContent = result.cleared
+      ? `You defeated all ${defeated} ghost opponents and earned ${result.delta} points.`
+      : `You defeated ${defeated} ghost opponent${plural} and earned ${result.delta} points.`;
+
+    showScreen('ghostResultScreen');
+    return;
+  }
+
+  $('resultSymbol').textContent = result.won ? '✦' : '×';
+  $('resultTitle').textContent = result.won ? 'VICTORY' : 'DEFEAT';
+
+  $('resultMessage').textContent = result.won
+    ? 'PLAYER 1 won the match.'
+    : 'You lost this match. Train and return.';
+
+  $('pointsChange').textContent =
+    `${result.delta > 0 ? '+' : ''}${result.delta}`;
+  $('pointsChange').style.color =
+    result.delta >= 0 ? 'var(--green)' : 'var(--red)';
+
+  $('resultBalance').textContent = `${profile.points} points available`;
+
+  showScreen('resultScreen');
 }
 
 async function applyCloudPointsDelta(delta) {
@@ -2031,9 +2668,7 @@ return;
 
   const won = winnerIndex === 0;
 
-  const delta = won
-    ? (state.mode === 'pvp' ? 20 : 10)
-    : (state.mode === 'pvp' ? -10 : -5);
+  const delta = 0; // same-device matches award no points
 
   await recordMatch(won, winner.name, delta, state.mode);
 
@@ -2115,10 +2750,12 @@ async function computerPlay() {
    ========================================================= */
 
 function openShop() {
-  if (state.matchOver || activePlayer().isAI) return;
+  if (state.matchOver || state.busy || activePlayer().isAI) return;
 
   stopTimer();
   state.shopOpen = true;
+
+  if (state.remote) remotePause();
 
   $('shopPoints').textContent = profile.points;
 
@@ -2445,6 +3082,11 @@ function closeShop() {
   showScreen('battleScreen');
   state.shopOpen = false;
 
+  if (state.remote) {
+    remoteResume();
+    return;
+  }
+
   if (!activePlayer().isAI) {
     startTimer();
   }
@@ -2479,6 +3121,15 @@ function closeProfile() {
 
 function leaveBattle() {
   stopTimer();
+  state.playbackToken++;
+  state.gen++;
+  state.chain = Promise.resolve();
+  state.queued = 0;
+  state.pm = null;
+  state.lethal = false;
+  state.busy = false;
+  state.matchId = null;
+  $('ghostCountdown').classList.remove('active');
   state.matchStarted = false;
   showScreen('homeScreen');
   updateHome();
