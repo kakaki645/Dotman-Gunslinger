@@ -28,6 +28,339 @@ if (SESSION_SECRET.length < 64) {
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 const SESSION_COOKIE = 'dotman_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const TELEGRAM_WEBHOOK_SECRET = process.env.TELEGRAM_WEBHOOK_SECRET;
+
+const TELEGRAM_API =
+  `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}`;
+
+const TELEGRAM_GAME_URL = 'https://dotman-gunslinger.onrender.com';
+
+const pendingRewardWallets = new Map();
+
+async function telegramRequest(method, payload = {}) {
+  if (!TELEGRAM_BOT_TOKEN) {
+    throw new Error('Telegram bot token is missing.');
+  }
+
+  const response = await fetch(`${TELEGRAM_API}/${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || !result.ok) {
+    throw new Error(
+      result.description || 'Telegram API request failed.'
+    );
+  }
+
+  return result.result;
+}
+
+async function sendTelegramMessage(chatId, text, options = {}) {
+  return telegramRequest('sendMessage', {
+    chat_id: chatId,
+    text,
+    ...options
+  });
+}
+
+async function setTelegramWebhook(url) {
+  return telegramRequest('setWebhook', {
+    url,
+    secret_token: TELEGRAM_WEBHOOK_SECRET,
+    allowed_updates: ['message', 'callback_query']
+  });
+}
+async function getTelegramPlayer(telegramId) {
+  const { data, error } = await supabase
+    .from('players')
+    .select('*')
+    .eq('telegram_id', telegramId)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  return data;
+}
+async function getTelegramPlayer(telegramId) {
+  const { data, error } = await supabase
+    .from('players')
+    .select('*')
+    .eq('telegram_id', telegramId)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  return data;
+}
+async function handleTelegramCommand(message) {
+  const chatId = message.chat.id;
+  const telegramId = message.from.id;
+  const text = (message.text || '').trim();
+  const command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
+
+  if (command === '/start' || command === '/help') {
+    return sendTelegramMessage(
+      chatId,
+      'Welcome to Dotman Gunslinger.\n\n' +
+      'Use these commands:\n' +
+      '/play — Open the game\n' +
+      '/profile — View your profile\n' +
+      '/leaderboard — View the leaderboard\n' +
+      '/shop — View shop prices\n' +
+      '/setrewardwallet — Register your reward wallet\n' +
+      '/help — Show this help message',
+      {
+        reply_markup: {
+          inline_keyboard: [[
+            {
+              text: 'Play Dotman Gunslinger',
+              web_app: { url: TELEGRAM_GAME_URL }
+            }
+          ]]
+        }
+      }
+    );
+  }
+
+  if (command === '/play') {
+    return sendTelegramMessage(chatId, 'Open Dotman Gunslinger:', {
+      reply_markup: {
+        inline_keyboard: [[
+          {
+            text: 'Play Game',
+            web_app: { url: TELEGRAM_GAME_URL }
+          }
+        ]]
+      }
+    });
+  }
+
+  if (command === '/profile') {
+    const player = await getTelegramPlayer(telegramId);
+
+    if (!player) {
+      return sendTelegramMessage(chatId, 'Open /play first to create your player profile.');
+    }
+
+    return sendTelegramMessage(
+      chatId,
+      `PLAYER PROFILE\n\n` +
+      `Username: ${player.username || player.display_name || 'Gunslinger'}\n` +
+      `Level: ${player.level}\n` +
+      `XP: ${player.xp}\n` +
+      `Points: ${player.points}\n` +
+      `Wins: ${player.wins}\n` +
+      `Losses: ${player.losses}\n` +
+      `Total matches: ${player.total_matches}\n` +
+      `PvP rating: ${player.pvp_rating}\n` +
+      `PvC rating: ${player.pvc_rating}\n` +
+      `Reward wallet: ${player.reward_wallet || 'Not registered'}`
+    );
+  }
+
+  if (command === '/leaderboard') {
+    const board = (text.split(/\s+/)[1] || 'pvp').toLowerCase();
+
+    if (!['pvp', 'pvc'].includes(board)) {
+      return sendTelegramMessage(chatId, 'Use /leaderboard pvp or /leaderboard pvc.');
+    }
+
+    const ratingColumn = board === 'pvp' ? 'pvp_rating' : 'pvc_rating';
+
+    const { data, error } = await supabase
+      .from('players')
+      .select('username, display_name, level, pvp_rating, pvc_rating')
+      .order(ratingColumn, { ascending: false })
+      .limit(10);
+
+    if (error) throw error;
+
+    const leaderboard = (data || []).map((player, index) =>
+      `${index + 1}. ${player.username || player.display_name || 'Gunslinger'} — ${player[ratingColumn]}`
+    );
+
+    return sendTelegramMessage(
+      chatId,
+      `${board.toUpperCase()} LEADERBOARD\n\n` +
+      (leaderboard.length ? leaderboard.join('\n') : 'No players yet.')
+    );
+  }
+
+  if (command === '/shop') {
+    return sendTelegramMessage(
+      chatId,
+      'DOTMAN GUNSLINGER SHOP\n\n' +
+      'Heavy Shot: 50 single-use / 250 permanent\n' +
+      'Grenade: 80 single-use / 400 permanent\n' +
+      'Skip: 60 single-use / 300 permanent\n' +
+      'Slow Kill: 55 single-use / 275 permanent\n' +
+      'Health Plus: 50 single-use / 250 permanent\n' +
+      'Healing Potion: 50 points'
+    );
+  }
+
+  if (command === '/setrewardwallet') {
+    const player = await getTelegramPlayer(telegramId);
+
+    if (!player) {
+      return sendTelegramMessage(chatId, 'Open /play first to create your player profile.');
+    }
+
+    if (player.reward_wallet) {
+      return sendTelegramMessage(chatId, 'Your reward wallet is already registered and permanently locked.');
+    }
+
+    pendingRewardWallets.set(telegramId, Date.now());
+
+    return sendTelegramMessage(
+      chatId,
+      'Send your EVM or Solana wallet address now. Once registered, it cannot be changed.\n\nSend /cancel to stop.'
+    );
+  }
+
+  if (command === '/cancel') {
+    pendingRewardWallets.delete(telegramId);
+    return sendTelegramMessage(chatId, 'Cancelled.');
+  }
+
+  return sendTelegramMessage(chatId, 'Unknown command. Send /help to see available commands.');
+}
+async function handleRewardWalletMessage(message) {
+  const chatId = message.chat.id;
+  const telegramId = message.from.id;
+  const wallet = (message.text || '').trim();
+
+  if (!pendingRewardWallets.has(telegramId)) {
+    return false;
+  }
+
+  const startedAt = pendingRewardWallets.get(telegramId);
+
+  if (Date.now() - startedAt > 10 * 60 * 1000) {
+    pendingRewardWallets.delete(telegramId);
+    await sendTelegramMessage(chatId, 'Your wallet registration request expired. Send /setrewardwallet to try again.');
+    return true;
+  }
+
+  if (wallet.startsWith('/')) {
+    return false;
+  }
+
+  const isEvm = /^0x[a-fA-F0-9]{40}$/.test(wallet);
+  const isSolana = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet);
+
+  if (!isEvm && !isSolana) {
+    await sendTelegramMessage(chatId, 'Invalid wallet address. Send a valid EVM or Solana address, or /cancel.');
+    return true;
+  }
+
+  const player = await getTelegramPlayer(telegramId);
+
+  if (!player) {
+    pendingRewardWallets.delete(telegramId);
+    await sendTelegramMessage(chatId, 'Player profile not found. Open /play first.');
+    return true;
+  }
+
+  if (player.reward_wallet) {
+    pendingRewardWallets.delete(telegramId);
+    await sendTelegramMessage(chatId, 'Your reward wallet is already registered and permanently locked.');
+    return true;
+  }
+
+  const { data, error } = await supabase
+    .from('players')
+    .update({
+      reward_wallet: wallet,
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', player.id)
+    .is('reward_wallet', null)
+    .select('id, reward_wallet')
+    .maybeSingle();
+
+  pendingRewardWallets.delete(telegramId);
+
+  if (error?.code === '23505') {
+    await sendTelegramMessage(chatId, 'That wallet is already registered to another player.');
+    return true;
+  }
+
+  if (error) throw error;
+
+  if (!data) {
+    await sendTelegramMessage(chatId, 'A reward wallet is already registered to your account. It cannot be changed.');
+    return true;
+  }
+
+  await sendTelegramMessage(chatId, `Reward wallet registered successfully:\n${data.reward_wallet}\n\nThis wallet is now permanently locked.`);
+  return true;
+}
+
+
+function verifyTelegramInitData(initData) {
+  if (typeof initData !== 'string' || !initData) {
+    throw new Error('Missing Telegram authentication data.');
+  }
+
+  const params = new URLSearchParams(initData);
+  const receivedHash = params.get('hash');
+
+  if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) {
+    throw new Error('Invalid Telegram authentication hash.');
+  }
+
+  params.delete('hash');
+
+  const dataCheckString = [...params.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`)
+    .join('\n');
+
+  const secretKey = crypto
+    .createHmac('sha256', 'WebAppData')
+    .update(process.env.TELEGRAM_BOT_TOKEN)
+    .digest();
+
+  const calculatedHash = crypto
+    .createHmac('sha256', secretKey)
+    .update(dataCheckString)
+    .digest('hex');
+
+  const received = Buffer.from(receivedHash, 'hex');
+  const calculated = Buffer.from(calculatedHash, 'hex');
+
+  if (
+    received.length !== calculated.length ||
+    !crypto.timingSafeEqual(received, calculated)
+  ) {
+    throw new Error('Telegram authentication failed.');
+  }
+
+  const authDate = Number(params.get('auth_date'));
+
+  if (
+    !Number.isFinite(authDate) ||
+    Math.abs(Date.now() / 1000 - authDate) > 300
+  ) {
+    throw new Error('Telegram authentication data expired.');
+  }
+
+  const user = JSON.parse(params.get('user') || '{}');
+
+  if (!Number.isSafeInteger(user.id) || user.id <= 0) {
+    throw new Error('Invalid Telegram user.');
+  }
+
+  return user;
+}
 
 function json(res, status, payload, extraHeaders = {}) {
   res.writeHead(status, {
@@ -112,8 +445,10 @@ function sameOrigin(req) {
 
 async function createGuestSession(req, res, body) {
   const existingToken = cookieValue(req, SESSION_COOKIE);
+
   if (existingToken) {
     const existing = await getSessionPlayer(existingToken);
+
     if (existing) {
       return json(res, 200, { success: true, player: existing.player }, {
         'Set-Cookie': sessionCookie(existingToken, req)
@@ -176,6 +511,67 @@ async function createGuestSession(req, res, body) {
       player_id: player.id,
       token_hash: hashToken(token),
       expires_at: expiresAt
+    });
+
+  if (sessionError) throw sessionError;
+
+  return json(res, 200, { success: true, player }, {
+    'Set-Cookie': sessionCookie(token, req)
+  });
+}
+
+async function createTelegramSession(req, res, user) {
+  const telegramId = user.id;
+
+  const { data: existingPlayer, error: lookupError } = await supabase
+    .from('players')
+    .select('*')
+    .eq('telegram_id', telegramId)
+    .maybeSingle();
+
+  if (lookupError) throw lookupError;
+
+  let player = existingPlayer;
+
+  if (!player) {
+    const username = safeUsername(
+      user.username || user.first_name || 'Gunslinger'
+    );
+
+    const { data, error } = await supabase
+      .from('players')
+      .insert({
+        telegram_id: telegramId,
+        username,
+        display_name: username,
+        points: 100,
+        level: 1,
+        xp: 0,
+        wins: 0,
+        losses: 0,
+        total_matches: 0,
+        pvp_rating: 1000,
+        pvc_rating: 100,
+        permanent_shop: [],
+        single_use: [],
+        potions: 0,
+        equipped_character: 'the_rookie'
+      })
+      .select('*')
+      .single();
+
+    if (error) throw error;
+    player = data;
+  }
+
+  const token = crypto.randomBytes(32).toString('hex');
+
+  const { error: sessionError } = await supabase
+    .from('guest_sessions')
+    .insert({
+      player_id: player.id,
+      token_hash: hashToken(token),
+      expires_at: new Date(Date.now() + SESSION_TTL_MS).toISOString()
     });
 
   if (sessionError) throw sessionError;
@@ -512,6 +908,41 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+        // Secure Telegram bot webhook.
+    if (pathname === '/telegram/webhook' && req.method === 'POST') {
+      if (
+        !TELEGRAM_WEBHOOK_SECRET ||
+        req.headers['x-telegram-bot-api-secret-token'] !== TELEGRAM_WEBHOOK_SECRET
+      ) {
+        return json(res, 403, {
+          success: false,
+          message: 'Unauthorized webhook request.'
+        });
+      }
+
+      const update = await readJsonBody(req);
+      const message = update.message;
+
+      if (message?.from && message?.chat && typeof message.text === 'string') {
+        try {
+          const text = message.text.trim();
+
+          if (text.startsWith('/')) {
+            await handleTelegramCommand(message);
+          } else {
+            await handleRewardWalletMessage(message);
+          }
+        } catch (error) {
+          console.error('Telegram message handling failed:', error);
+          await sendTelegramMessage(
+            message.chat.id,
+            'Something went wrong processing your request. Please try again.'
+          );
+        }
+      }
+
+      return json(res, 200, { success: true });
+    }
     if (
       req.method === 'POST' &&
       pathname.startsWith('/api/') &&
@@ -543,6 +974,21 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       return await createGuestSession(req, res, body);
     }
+if (pathname === '/api/telegram/auth' && req.method === 'POST') {
+  const body = await readJsonBody(req);
+
+  try {
+    const telegramUser = verifyTelegramInitData(body.initData);
+    return await createTelegramSession(req, res, telegramUser);
+  } catch (error) {
+    console.error('Telegram authentication failed:', error.message);
+
+    return json(res, 401, {
+      success: false,
+      message: 'Telegram authentication failed.'
+    });
+  }
+}
 
     if (pathname === '/api/player' && req.method === 'GET') {
       const auth = await requireSession(req, res);

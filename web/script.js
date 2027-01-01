@@ -174,17 +174,40 @@ async function initializeCloudProfile() {
   try {
     // One-time migration: the old browser ID is sent only to establish
     // the first server-issued guest session. Later API calls use the cookie.
-    const sessionResponse = await fetch('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
-      body: JSON.stringify({
-        browserId,
-        username: profile.username
-      })
-    });
+    const telegram = window.Telegram?.WebApp;
+const telegramInitData = telegram?.initData || '';
 
-    const sessionResult = await sessionResponse.json();
+let sessionResponse;
+let sessionResult;
+if (telegram && telegramInitData) {
+  telegram.ready();
+  telegram.expand();
+
+ sessionResponse = await fetch('/api/telegram/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({
+      initData: telegramInitData
+    })
+  });
+
+sessionResult = await sessionResponse.json();
+
+} else {
+sessionResponse = await fetch('/api/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({
+      browserId,
+      username: profile.username
+    })
+  });
+
+  sessionResult = await sessionResponse.json();
+}
+
 
     if (!sessionResponse.ok || !sessionResult.success) {
       throw new Error(sessionResult.message || 'Could not create guest session');
