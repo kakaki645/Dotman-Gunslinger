@@ -69,6 +69,14 @@ async function sendTelegramMessage(chatId, text, options = {}) {
     ...options
   });
 }
+async function sendTelegramPhoto(chatId, photo, caption, options = {}) {
+  return telegramRequest('sendPhoto', {
+    chat_id: chatId,
+    photo,
+    caption,
+    ...options
+  });
+}
 
 async function setTelegramWebhook(url) {
   return telegramRequest('setWebhook', {
@@ -105,27 +113,45 @@ async function handleTelegramCommand(message) {
   const text = (message.text || '').trim();
   const command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
 
-  if (command === '/start' || command === '/help') {
-    return sendTelegramMessage(
+   if (command === '/start') {
+    return sendTelegramPhoto(
       chatId,
-      'Welcome to Dotman Gunslinger.\n\n' +
-      'Use these commands:\n' +
-      '/play — Open the game\n' +
-      '/profile — View your profile\n' +
-      '/leaderboard — View the leaderboard\n' +
-      '/shop — View shop prices\n' +
-      '/setrewardwallet — Register your reward wallet\n' +
-      '/help — Show this help message',
+      `${TELEGRAM_GAME_URL}/dotman-splash.png`,
+      'WELCOME TO DOTMAN GUNSLINGER\n\n' +
+      'Enter the arena. Choose your gunslinger. ' +
+      'Challenge opponents, earn points and climb the leaderboard.',
       {
         reply_markup: {
-          inline_keyboard: [[
-            {
-              text: 'Play Dotman Gunslinger',
-              web_app: { url: TELEGRAM_GAME_URL }
-            }
-          ]]
+          inline_keyboard: [
+            [
+              {
+                text: 'PLAY GAME',
+                web_app: { url: TELEGRAM_GAME_URL }
+              }
+            ],
+            [
+              { text: 'MY STATS', callback_data: 'profile' },
+              { text: 'LEADERBOARD', callback_data: 'leaderboard' }
+            ],
+            [
+              { text: 'SHOP', callback_data: 'shop' },
+              { text: 'INVITE FRIENDS', callback_data: 'invite' }
+            ]
+          ]
         }
       }
+    );
+  }
+
+  if (command === '/help') {
+    return sendTelegramMessage(
+      chatId,
+      'DOTMAN GUNSLINGER HELP\n\n' +
+      '/play — Open the game\n' +
+      '/profile — View your profile\n' +
+      '/leaderboard — View rankings\n' +
+      '/shop — View shop prices\n' +
+      '/setrewardwallet — Register your reward wallet'
     );
   }
 
@@ -921,7 +947,51 @@ const server = http.createServer(async (req, res) => {
       }
 
       const update = await readJsonBody(req);
-      const message = update.message;
+      const callback = update.callback_query;
+
+if (callback) {
+  try {
+    const chatId = callback.message?.chat?.id;
+    const telegramId = callback.from.id;
+    const action = callback.data;
+
+    await telegramRequest('answerCallbackQuery', {
+      callback_query_id: callback.id
+    });
+
+    if (action === 'profile') {
+      await handleTelegramCommand({
+        chat: { id: chatId },
+        from: { id: telegramId },
+        text: '/profile'
+      });
+    } else if (action === 'leaderboard') {
+      await handleTelegramCommand({
+        chat: { id: chatId },
+        from: { id: telegramId },
+        text: '/leaderboard'
+      });
+    } else if (action === 'shop') {
+      await handleTelegramCommand({
+        chat: { id: chatId },
+        from: { id: telegramId },
+        text: '/shop'
+      });
+    } else if (action === 'invite') {
+      await sendTelegramMessage(
+        chatId,
+        'Invite your friends to Dotman Gunslinger:\n\n' +
+        'https://t.me/mslicebot'
+      );
+    }
+  } catch (error) {
+    console.error('Telegram button handling failed:', error);
+  }
+
+  return json(res, 200, { success: true });
+}
+
+const message = update.message;
 
       if (message?.from && message?.chat && typeof message.text === 'string') {
         try {
