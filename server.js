@@ -113,14 +113,13 @@ async function handleTelegramCommand(message) {
   const text = (message.text || '').trim();
   const command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
 
-   if (command === '/start') {
-    return sendTelegramPhoto(
-      chatId,
-      `${TELEGRAM_GAME_URL}/dotman-splash.png`,
+  if (command === '/start') {
+    const welcomeText =
       'WELCOME TO DOTMAN GUNSLINGER\n\n' +
       'Enter the arena. Choose your gunslinger. ' +
-      'Challenge opponents, earn points and climb the leaderboard.',
-      {
+      'Challenge opponents, earn points and climb the leaderboard.';
+
+    const welcomeOptions = {
         reply_markup: {
           inline_keyboard: [
             [
@@ -139,8 +138,21 @@ async function handleTelegramCommand(message) {
             ]
           ]
         }
-      }
-    );
+    };
+
+    // The picture lives in /assets/. If Telegram cannot fetch it, the menu
+    // is still sent as a normal message instead of failing.
+    try {
+      return await sendTelegramPhoto(
+        chatId,
+        `${TELEGRAM_GAME_URL}/assets/dotman-splash.png`,
+        welcomeText,
+        welcomeOptions
+      );
+    } catch (error) {
+      console.error('Welcome photo failed, sending text instead:', error);
+      return sendTelegramMessage(chatId, welcomeText, welcomeOptions);
+    }
   }
 
   if (command === '/help') {
